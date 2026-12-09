@@ -45,7 +45,9 @@ Route::middleware('auth')->group(function () {
     Route::get('/siswa/{siswa}/kartu', [WebSiswaController::class, 'kartu'])->name('siswa.kartu');
 
     Route::resource('jurusan', WebJurusanController::class)->except(['show', 'destroy']);
-    Route::resource('kelas', WebKelasController::class)->except(['show', 'destroy']);
+    Route::resource('kelas', WebKelasController::class)
+        ->parameters(['kelas' => 'kelas'])
+        ->except(['show', 'destroy']);
 
     Route::get('/rfid-log',      [RfidLogController::class, 'index'])->name('rfid-log.index');
     Route::get('/rfid-log/feed', [RfidLogController::class, 'feed'])->name('rfid-log.feed');
@@ -55,7 +57,9 @@ Route::middleware('auth')->group(function () {
 Route::middleware(['auth', 'admin'])->group(function () {
     Route::resource('siswa', WebSiswaController::class)->only(['destroy']);
     Route::resource('jurusan', WebJurusanController::class)->only(['destroy']);
-    Route::resource('kelas', WebKelasController::class)->only(['destroy']);
+    Route::resource('kelas', WebKelasController::class)
+        ->parameters(['kelas' => 'kelas'])
+        ->only(['destroy']);
 
     Route::resource('pengguna', WebPenggunaController::class)->except(['show']);
 

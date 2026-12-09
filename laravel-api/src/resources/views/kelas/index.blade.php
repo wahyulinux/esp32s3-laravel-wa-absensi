@@ -82,7 +82,7 @@
                 </td>
                 <td class="px-4 py-3.5">
                     <div class="flex items-center gap-2">
-                        <a href="{{ route('kelas.edit', $k) }}"
+                        <a href="{{ route('kelas.edit', ['kelas' => $k->id]) }}"
                            class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-gray-100 text-gray-700 rounded-lg hover:bg-blue-50 hover:text-blue-700 transition-colors">
                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="w-3.5 h-3.5">
                                 <path d="M5.433 13.917l1.262-3.155A4 4 0 017.58 9.42l6.92-6.918a2.121 2.121 0 013 3l-6.92 6.918c-.383.383-.84.685-1.343.886l-3.154 1.262a.5.5 0 01-.65-.65z"/>

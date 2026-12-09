@@ -22,7 +22,7 @@
             <p class="text-sm font-semibold text-gray-700">Edit Informasi Kelas</p>
         </div>
         <div class="p-6">
-        <form method="POST" action="{{ route('kelas.update', ['kela' => $kelas->id]) }}" class="space-y-5">
+        <form method="POST" action="{{ route('kelas.update', ['kelas' => $kelas->id]) }}" class="space-y-5">
             @csrf @method('PUT')
 
             <div>
