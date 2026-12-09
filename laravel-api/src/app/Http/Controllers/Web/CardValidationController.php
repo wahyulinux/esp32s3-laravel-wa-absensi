@@ -28,18 +28,20 @@ class CardValidationController extends Controller
 
         $uid = strtoupper(trim($validated['rfid_uid']));
         $siswa = Siswa::query()
+            ->with('jurusan:id,nama')
             ->where('rfid_uid', $uid)
-            ->first(['id', 'aktif']);
+            ->first(['id', 'aktif', 'nama', 'nis', 'kelas', 'jurusan_id']);
 
         $status = match (true) {
             $siswa === null => 'not_registered',
             $siswa->aktif   => 'active',
             default         => 'inactive',
         };
+        $student = $status === 'active' ? $this->studentDetails($siswa) : null;
 
         $scanCursor = $this->rfidLog->latest()['id'] ?? '';
 
-        return view('kartu.cek', compact('uid', 'status', 'scanCursor'));
+        return view('kartu.cek', compact('uid', 'status', 'student', 'scanCursor'));
     }
 
     public function latestScan(Request $request): JsonResponse
@@ -51,24 +53,45 @@ class CardValidationController extends Controller
             return response()->json(['changed' => false]);
         }
 
+        $result = $this->scanResult($latest);
+
         return response()->json([
             'changed'    => true,
             'cursor'     => $latest['id'],
-            'status'     => $this->statusFromScan($latest),
+            'status'     => $result['status'],
+            'student'    => $result['student'],
             'scanned_at' => $latest['time'],
         ]);
     }
 
-    private function statusFromScan(array $scan): string
+    private function scanResult(array $scan): array
     {
-        if (in_array($scan['status'] ?? null, ['masuk', 'keluar', 'sudah_lengkap', 'terlalu_cepat'], true)) {
-            return 'active';
+        if (empty($scan['siswa_id'])) {
+            return ['status' => 'not_registered', 'student' => null];
         }
 
-        if (($scan['status'] ?? null) === 'tidak_dikenal') {
-            return empty($scan['siswa_id']) ? 'not_registered' : 'inactive';
+        $siswa = Siswa::query()
+            ->with('jurusan:id,nama')
+            ->find($scan['siswa_id'], ['id', 'aktif', 'nama', 'nis', 'kelas', 'jurusan_id']);
+
+        if (! $siswa) {
+            return ['status' => 'not_registered', 'student' => null];
         }
 
-        return 'unknown';
+        if (! $siswa->aktif) {
+            return ['status' => 'inactive', 'student' => null];
+        }
+
+        return ['status' => 'active', 'student' => $this->studentDetails($siswa)];
+    }
+
+    private function studentDetails(Siswa $siswa): array
+    {
+        return [
+            'nama'    => $siswa->nama,
+            'nis'     => $siswa->nis,
+            'kelas'   => $siswa->kelas,
+            'jurusan' => $siswa->jurusan?->nama,
+        ];
     }
 }

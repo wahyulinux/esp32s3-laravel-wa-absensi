@@ -25,6 +25,14 @@
             <p id="device-scan-title" class="text-sm font-semibold text-slate-800">Menunggu scan dari alat</p>
             <p id="device-scan-message" class="mt-0.5 text-sm text-slate-600">Hasil scan terbaru akan ditampilkan otomatis.</p>
             <p id="device-scan-time" class="mt-1 hidden text-xs text-slate-500"></p>
+            <div id="device-student-details" class="mt-3 hidden border-t border-emerald-200 pt-3">
+                <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+                    <div class="col-span-2"><dt class="text-xs text-slate-500">Nama siswa</dt><dd id="device-student-name" class="mt-0.5 font-semibold text-slate-900"></dd></div>
+                    <div><dt class="text-xs text-slate-500">NIS</dt><dd id="device-student-nis" class="mt-0.5 font-medium text-slate-800"></dd></div>
+                    <div><dt class="text-xs text-slate-500">Kelas</dt><dd id="device-student-class" class="mt-0.5 font-medium text-slate-800"></dd></div>
+                    <div class="col-span-2"><dt class="text-xs text-slate-500">Jurusan</dt><dd id="device-student-major" class="mt-0.5 font-medium text-slate-800"></dd></div>
+                </dl>
+            </div>
         </div>
     </div>
 
@@ -60,6 +68,14 @@
             <div>
                 <p class="text-sm font-semibold text-emerald-900">Kartu valid</p>
                 <p class="mt-0.5 text-sm text-emerald-800">Kartu terdaftar dan berstatus aktif.</p>
+                @if($student)
+                <dl class="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 border-t border-emerald-200 pt-3 text-sm">
+                    <div class="col-span-2"><dt class="text-xs text-emerald-700">Nama siswa</dt><dd class="mt-0.5 font-semibold text-emerald-950">{{ $student['nama'] }}</dd></div>
+                    <div><dt class="text-xs text-emerald-700">NIS</dt><dd class="mt-0.5 font-medium text-emerald-900">{{ $student['nis'] ?: '—' }}</dd></div>
+                    <div><dt class="text-xs text-emerald-700">Kelas</dt><dd class="mt-0.5 font-medium text-emerald-900">{{ $student['kelas'] ?: '—' }}</dd></div>
+                    <div class="col-span-2"><dt class="text-xs text-emerald-700">Jurusan</dt><dd class="mt-0.5 font-medium text-emerald-900">{{ $student['jurusan'] ?: '—' }}</dd></div>
+                </dl>
+                @endif
             </div>
         </div>
         @elseif($status === 'inactive')
@@ -145,6 +161,17 @@
         icon.className = `mt-0.5 h-5 w-5 shrink-0 ${state.icon}`;
         document.getElementById('device-scan-title').textContent = state.title;
         document.getElementById('device-scan-message').textContent = state.message;
+
+        const studentDetails = document.getElementById('device-student-details');
+        if (data.status === 'active' && data.student) {
+            document.getElementById('device-student-name').textContent = data.student.nama || '—';
+            document.getElementById('device-student-nis').textContent = data.student.nis || '—';
+            document.getElementById('device-student-class').textContent = data.student.kelas || '—';
+            document.getElementById('device-student-major').textContent = data.student.jurusan || '—';
+            studentDetails.classList.remove('hidden');
+        } else {
+            studentDetails.classList.add('hidden');
+        }
 
         const receivedAt = new Date(Number(data.scanned_at) * 1000);
         scanTime.textContent = `Scan diterima pukul ${receivedAt.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
