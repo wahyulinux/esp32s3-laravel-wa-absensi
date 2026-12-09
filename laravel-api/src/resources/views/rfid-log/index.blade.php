@@ -85,6 +85,7 @@
                 $badgeCls = match($st) {
                     'masuk'         => 'bg-[#2E5A27]/10 text-[#2E5A27] border-[#2E5A27]/25',
                     'keluar'        => 'bg-[#FF8533]/10 text-[#FF8533] border-[#FF8533]/25',
+                    'terlalu_cepat' => 'bg-amber-50 text-amber-700 border-amber-200',
                     'tidak_dikenal' => 'bg-red-50 text-red-600 border-red-200',
                     'sudah_lengkap' => 'bg-gray-100 text-gray-600 border-gray-200',
                     default         => 'bg-gray-100 text-gray-500 border-gray-200',
@@ -92,6 +93,7 @@
                 $badgeIcon = match($st) {
                     'masuk'         => 'fa-arrow-right-to-bracket',
                     'keluar'        => 'fa-arrow-right-from-bracket',
+                    'terlalu_cepat' => 'fa-clock',
                     'tidak_dikenal' => 'fa-circle-xmark',
                     'sudah_lengkap' => 'fa-circle-check',
                     default         => 'fa-circle-info',
@@ -99,6 +101,7 @@
                 $badgeLabel = match($st) {
                     'masuk'         => 'Masuk',
                     'keluar'        => 'Keluar',
+                    'terlalu_cepat' => 'Terlalu Cepat',
                     'tidak_dikenal' => 'Tidak Dikenal',
                     'sudah_lengkap' => 'Sudah Lengkap',
                     default         => $st,
@@ -177,6 +180,7 @@ window.checkForUnknownRfid(allEntries);
 const STATUS_CFG = {
     masuk:         { badge: 'bg-[#2E5A27]/10 text-[#2E5A27] border-[#2E5A27]/25', icon: 'fa-arrow-right-to-bracket', label: 'Masuk' },
     keluar:        { badge: 'bg-[#FF8533]/10 text-[#FF8533] border-[#FF8533]/25', icon: 'fa-arrow-right-from-bracket', label: 'Keluar' },
+    terlalu_cepat: { badge: 'bg-amber-50 text-amber-700 border-amber-200',         icon: 'fa-clock', label: 'Terlalu Cepat' },
     tidak_dikenal: { badge: 'bg-red-50 text-red-600 border-red-200',             icon: 'fa-circle-xmark', label: 'Tidak Dikenal' },
     sudah_lengkap: { badge: 'bg-gray-100 text-gray-600 border-gray-200',         icon: 'fa-circle-check', label: 'Sudah Lengkap' },
 };

@@ -27,6 +27,9 @@ Route::get('/dashboard/stats',   [DashboardController::class, 'stats'])->name('d
 Route::get('/dashboard/feed',    [DashboardController::class, 'feed'])->name('dashboard.feed');
 Route::get('/dashboard/devices', [DashboardController::class, 'devices'])->name('dashboard.devices');
 Route::get('/cek-kartu', [CardValidationController::class, 'show'])->name('kartu.check');
+Route::get('/cek-kartu/scan-terbaru', [CardValidationController::class, 'latestScan'])
+    ->middleware('throttle:120,1')
+    ->name('kartu.latest-scan');
 Route::post('/cek-kartu', [CardValidationController::class, 'validateCard'])
     ->middleware('throttle:30,1')
     ->name('kartu.validate');

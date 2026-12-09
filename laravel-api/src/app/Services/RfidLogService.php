@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 
 class RfidLogService
 {
@@ -14,13 +15,14 @@ class RfidLogService
         string  $rfidUid,
         ?string $deviceId,
         ?string $ip,
-        string  $status,         // masuk | keluar | tidak_dikenal | sudah_lengkap
+        string  $status,         // masuk | keluar | tidak_dikenal | sudah_lengkap | terlalu_cepat
         ?int    $siswaId   = null,
         ?string $siswaNama = null,
         ?string $siswaKelas = null,
     ): void {
         $entries   = $this->read();
         $entries[] = [
+            'id'          => (string) Str::uuid(),
             'time'        => now()->timestamp,
             'rfid_uid'    => strtoupper($rfidUid),
             'device_id'   => $deviceId,
@@ -43,6 +45,11 @@ class RfidLogService
     public function all(): array
     {
         return $this->read();
+    }
+
+    public function latest(): ?array
+    {
+        return $this->read()[0] ?? null;
     }
 
     private function read(): array

@@ -13,7 +13,19 @@
 <x-card class="p-6 sm:p-8">
     <div class="mb-6">
         <h2 class="text-xl font-semibold tracking-tight text-slate-900">Cek Validitas Kartu</h2>
-        <p class="mt-1 text-sm leading-6 text-slate-500">Pindai kartu atau masukkan UID untuk memeriksa apakah kartu dapat digunakan.</p>
+        <p class="mt-1 text-sm leading-6 text-slate-500">Pindai kartu pada alat ESP32 untuk melihat hasilnya di sini, atau masukkan UID secara manual.</p>
+    </div>
+
+    <div id="device-scan-result" class="mb-5 flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4" role="status" aria-live="polite">
+        <svg id="device-scan-icon" class="mt-0.5 h-5 w-5 shrink-0 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="14" rx="2" stroke-width="1.8" />
+            <path d="M3 10h18m-13 4h4" stroke-width="1.8" stroke-linecap="round" />
+        </svg>
+        <div>
+            <p id="device-scan-title" class="text-sm font-semibold text-slate-800">Menunggu scan dari alat</p>
+            <p id="device-scan-message" class="mt-0.5 text-sm text-slate-600">Hasil scan terbaru akan ditampilkan otomatis.</p>
+            <p id="device-scan-time" class="mt-1 hidden text-xs text-slate-500"></p>
+        </div>
     </div>
 
     <form method="POST" action="{{ route('kartu.validate') }}" class="space-y-5">
@@ -76,7 +88,7 @@
     @endisset
 
     <p class="mt-5 text-xs leading-5 text-slate-500">
-        Pembaca RFID dapat digunakan jika terhubung sebagai keyboard. Setelah UID terbaca, tekan Enter atau pilih tombol Periksa Kartu.
+        Scan dari ESP32 tetap diproses oleh alur absensi yang aktif. Pemeriksaan UID manual di bawah tidak membuat catatan absensi.
     </p>
 </x-card>
 
@@ -87,3 +99,87 @@
     <span>Masuk sebagai petugas</span>
 </a>
 @endsection
+
+@push('scripts')
+<script>
+(() => {
+    const panel = document.getElementById('device-scan-result');
+    if (!panel) return;
+
+    let cursor = @json($scanCursor ?? '');
+    let polling = false;
+
+    const states = {
+        active: {
+            panel: 'border-emerald-200 bg-emerald-50',
+            icon: 'text-emerald-700',
+            title: 'Kartu valid',
+            message: 'Kartu terdaftar dan berstatus aktif.',
+        },
+        inactive: {
+            panel: 'border-amber-200 bg-amber-50',
+            icon: 'text-amber-700',
+            title: 'Kartu nonaktif',
+            message: 'Kartu terdaftar tetapi belum dapat digunakan. Hubungi petugas sekolah.',
+        },
+        not_registered: {
+            panel: 'border-red-200 bg-red-50',
+            icon: 'text-red-700',
+            title: 'Kartu belum terdaftar',
+            message: 'UID tidak ditemukan. Hubungi petugas sekolah untuk mendaftarkan kartu.',
+        },
+        unknown: {
+            panel: 'border-slate-200 bg-slate-50',
+            icon: 'text-slate-600',
+            title: 'Status scan tidak tersedia',
+            message: 'Silakan pindai ulang kartu atau periksa UID secara manual.',
+        },
+    };
+
+    function renderScan(data) {
+        const state = states[data.status] || states.unknown;
+        const icon = document.getElementById('device-scan-icon');
+        const scanTime = document.getElementById('device-scan-time');
+
+        panel.className = `mb-5 flex items-start gap-3 rounded-lg border p-4 ${state.panel}`;
+        icon.className = `mt-0.5 h-5 w-5 shrink-0 ${state.icon}`;
+        document.getElementById('device-scan-title').textContent = state.title;
+        document.getElementById('device-scan-message').textContent = state.message;
+
+        const receivedAt = new Date(Number(data.scanned_at) * 1000);
+        scanTime.textContent = `Scan diterima pukul ${receivedAt.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+        scanTime.classList.remove('hidden');
+    }
+
+    async function pollDeviceScan() {
+        if (polling || document.hidden) return;
+        polling = true;
+
+        try {
+            const url = new URL(@json(route('kartu.latest-scan')), window.location.origin);
+            if (cursor) url.searchParams.set('after', cursor);
+
+            const response = await fetch(url, {
+                headers: { 'Accept': 'application/json' },
+                cache: 'no-store',
+            });
+
+            if (!response.ok) return;
+
+            const result = await response.json();
+            if (!result.changed) return;
+
+            cursor = result.cursor || cursor;
+            renderScan(result);
+        } catch (error) {
+            // The next poll retries if the app or network is temporarily unavailable.
+        } finally {
+            polling = false;
+        }
+    }
+
+    pollDeviceScan();
+    window.setInterval(pollDeviceScan, 3000);
+})();
+</script>
+@endpush

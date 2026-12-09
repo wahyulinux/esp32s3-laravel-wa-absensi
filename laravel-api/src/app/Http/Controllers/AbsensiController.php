@@ -107,6 +107,16 @@ class AbsensiController extends Controller
             if ($menitSejakMasuk < 60) {
                 Storage::disk('public')->delete($fotoPath);
                 $sisaMenit = 60 - $menitSejakMasuk;
+                $this->rfidLog->append(
+                    rfidUid:    $validated['rfid_uid'],
+                    deviceId:   $deviceId,
+                    ip:         $request->ip(),
+                    status:     'terlalu_cepat',
+                    siswaId:    $siswa->id,
+                    siswaNama:  $siswa->nama,
+                    siswaKelas: $siswa->kelas,
+                );
+
                 return response()->json([
                     'success' => false,
                     'status'  => 'terlalu_cepat',

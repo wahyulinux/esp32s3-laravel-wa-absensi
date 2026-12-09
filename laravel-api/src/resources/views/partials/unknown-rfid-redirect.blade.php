@@ -3,7 +3,7 @@
     const seenScans = new Set();
     let initialized = false;
 
-    const scanKey = entry => [
+    const scanKey = entry => entry.id ?? [
         entry.time ?? '',
         entry.rfid_uid ?? '',
         entry.device_id ?? '',
