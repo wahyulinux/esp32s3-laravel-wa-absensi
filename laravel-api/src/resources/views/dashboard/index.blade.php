@@ -525,4 +525,7 @@ function renderDevices(devices) {
 pollDevices();
 setInterval(pollDevices, 15000);
 </script>
+@auth
+    @include('partials.unknown-rfid-redirect')
+@endauth
 @endpush

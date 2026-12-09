@@ -165,9 +165,14 @@
 @endsection
 
 @push('scripts')
+@auth
+    @include('partials.unknown-rfid-redirect')
+@endauth
 <script>
 let activeFilter = '';
 let allEntries   = @json($entries);
+
+window.checkForUnknownRfid(allEntries);
 
 const STATUS_CFG = {
     masuk:         { badge: 'bg-[#2E5A27]/10 text-[#2E5A27] border-[#2E5A27]/25', icon: 'fa-arrow-right-to-bracket', label: 'Masuk' },
@@ -245,6 +250,7 @@ async function pollLog() {
         const r = await fetch('{{ route("rfid-log.feed") }}');
         if (!r.ok) return;
         const data = await r.json();
+        window.checkForUnknownRfid(data);
         const prev = allEntries.length;
         allEntries = data;
         renderTable(allEntries);

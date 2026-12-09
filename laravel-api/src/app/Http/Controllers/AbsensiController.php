@@ -29,15 +29,15 @@ class AbsensiController extends Controller
         ]);
 
         $siswa = Siswa::where('rfid_uid', strtoupper($validated['rfid_uid']))
-            ->where('aktif', true)
             ->first();
 
-        if (! $siswa) {
+        if (! $siswa || ! $siswa->aktif) {
             $this->rfidLog->append(
                 rfidUid:  $validated['rfid_uid'],
                 deviceId: $validated['device_id'] ?? null,
                 ip:       $request->ip(),
                 status:   'tidak_dikenal',
+                siswaId:  $siswa?->id,
             );
             return response()->json([
                 'success'  => false,

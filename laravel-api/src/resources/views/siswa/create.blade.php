@@ -31,7 +31,7 @@
                 <x-label>
                     UID Kartu RFID <span class="text-red-500">*</span>
                 </x-label>
-                <x-input name="rfid_uid" value="{{ old('rfid_uid') }}" placeholder="Contoh: AABBCCDD"
+                <x-input name="rfid_uid" value="{{ old('rfid_uid', request()->query('rfid_uid')) }}" placeholder="Contoh: AABBCCDD"
                          class="font-mono uppercase tracking-widest @error('rfid_uid') border-red-400 bg-red-50 @enderror" />
                 @error('rfid_uid')
                 <p class="text-red-500 text-xs mt-1.5 flex items-center gap-1">
@@ -39,7 +39,11 @@
                     {{ $message }}
                 </p>
                 @enderror
+                @if(request()->filled('rfid_uid'))
+                <p class="text-blue-700 text-xs mt-1.5">UID kartu yang belum terdaftar sudah dimasukkan otomatis. Lengkapi data siswa untuk mendaftarkannya.</p>
+                @else
                 <p class="text-gray-400 text-xs mt-1.5">Scan kartu RFID ke reader untuk mendapatkan UID</p>
+                @endif
             </div>
 
             <div>
