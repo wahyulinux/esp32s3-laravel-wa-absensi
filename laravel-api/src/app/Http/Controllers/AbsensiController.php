@@ -2,18 +2,19 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\SendWaAbsensiJob;
 use App\Models\Absensi;
 use App\Models\Siswa;
 use App\Services\RfidLogService;
-use App\Services\WaService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class AbsensiController extends Controller
 {
-    public function __construct(private WaService $wa, private RfidLogService $rfidLog) {}
+    public function __construct(private RfidLogService $rfidLog) {}
 
     /**
      * Menerima scan RFID + foto dari ESP32-CAM.
@@ -118,7 +119,7 @@ class AbsensiController extends Controller
                            "Kelas: {$siswa->kelas}\n" .
                            "Waktu masuk: {$waktu}\n" .
                            "Tanggal: " . today()->translatedFormat('l, d F Y');
-                $this->wa->sendImage($siswa->no_hp_ortu, $caption, $fotoPath);
+                $this->queueWaNotification($siswa->no_hp_ortu, $caption, $fotoPath);
             }
 
             return response()->json([
@@ -176,7 +177,7 @@ class AbsensiController extends Controller
                                "Kelas: {$siswa->kelas}\n" .
                                "Waktu pulang: {$waktuKeluar}\n" .
                                "Durasi belajar: {$durasi}";
-                $this->wa->sendImage($siswa->no_hp_ortu, $caption, $fotoPath);
+                $this->queueWaNotification($siswa->no_hp_ortu, $caption, $fotoPath);
             }
 
             return response()->json([
@@ -282,5 +283,18 @@ class AbsensiController extends Controller
             'durasi'          => $durasi,
             'status'          => $absensi->waktu_keluar ? 'lengkap' : 'belum_pulang',
         ];
+    }
+
+    private function queueWaNotification(string $nomor, string $caption, string $fotoPath): void
+    {
+        try {
+            SendWaAbsensiJob::dispatch($nomor, $caption, $fotoPath)
+                ->onConnection('database')
+                ->onQueue('wa');
+        } catch (\Throwable $exception) {
+            Log::error('[WA] Gagal memasukkan notifikasi absensi ke antrean', [
+                'exception' => $exception::class,
+            ]);
+        }
     }
 }
