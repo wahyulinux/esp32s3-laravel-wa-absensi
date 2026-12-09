@@ -216,6 +216,9 @@
 @endsection
 
 @push('scripts')
+@auth
+    @include('partials.unknown-rfid-redirect')
+@endauth
 <script>
     function confirmDeactivate(id, nama) {
         document.getElementById('deactivateName').textContent = nama;

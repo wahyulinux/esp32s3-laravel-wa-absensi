@@ -33,7 +33,7 @@
     };
 
     @auth
-    @if(request()->routeIs('dashboard'))
+    @if(request()->routeIs('dashboard') || request()->routeIs('siswa.index'))
     let checking = false;
     const pollUnknownRfid = async () => {
         if (checking) return;
