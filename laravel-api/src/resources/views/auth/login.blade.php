@@ -57,4 +57,8 @@
     <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="m12 19-7-7 7-7m-7 7h14" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
     <span>Kembali ke dashboard utama</span>
 </a>
+<a href="{{ route('kartu.check') }}" class="mt-3 inline-flex w-full items-center justify-center gap-2 text-sm font-medium text-blue-700 transition-colors hover:text-blue-800">
+    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" stroke-width="1.8"/><path d="M3 10h18m-13 4h4" stroke-width="1.8" stroke-linecap="round"/></svg>
+    <span>Cek validitas kartu RFID</span>
+</a>
 @endsection
