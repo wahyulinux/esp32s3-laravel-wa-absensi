@@ -4,7 +4,6 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Support\Facades\Storage;
 
 class Absensi extends Model
 {
@@ -34,14 +33,14 @@ class Absensi extends Model
     public function getFotoMasukUrlAttribute(): ?string
     {
         return $this->foto_masuk
-            ? Storage::disk('public')->url($this->foto_masuk)
+            ? route('absensi.foto.show', ['path' => $this->foto_masuk])
             : null;
     }
 
     public function getFotoKeluarUrlAttribute(): ?string
     {
         return $this->foto_keluar
-            ? Storage::disk('public')->url($this->foto_keluar)
+            ? route('absensi.foto.show', ['path' => $this->foto_keluar])
             : null;
     }
 }

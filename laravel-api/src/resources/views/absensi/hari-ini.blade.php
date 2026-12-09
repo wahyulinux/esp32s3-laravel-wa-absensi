@@ -112,10 +112,10 @@
                 <td class="px-5 py-3.5 text-gray-400 text-xs tabular-nums">{{ $absensi->firstItem() + $i }}</td>
 
                 <td class="pl-4 pr-2 py-3.5 w-12">
-                    <button onclick="openPhoto('{{ $row->foto_masuk ? Storage::disk('public')->url($row->foto_masuk) : '' }}', '{{ addslashes($row->siswa->nama) }}')"
+                    <button onclick="openPhoto('{{ $row->foto_masuk ? route('absensi.foto.show', ['path' => $row->foto_masuk]) : '' }}', '{{ addslashes($row->siswa->nama) }}')"
                             class="w-9 h-9 rounded-full overflow-hidden block {{ $row->foto_masuk ? 'hover:ring-2 hover:ring-[#FF8533] cursor-pointer' : 'cursor-default' }} transition-all">
                         @if($row->foto_masuk)
-                        <img src="{{ Storage::disk('public')->url($row->foto_masuk) }}" class="w-full h-full object-cover"
+                        <img src="{{ route('absensi.foto.show', ['path' => $row->foto_masuk]) }}" class="w-full h-full object-cover"
                              onerror="this.outerHTML='<div class=\'w-full h-full flex items-center justify-center text-white text-xs font-bold\' style=\'background:{{ avatarColor($row->siswa->nama) }}\'>{{ avatarInitials($row->siswa->nama) }}</div>'">
                         @else
                         <div class="w-full h-full flex items-center justify-center text-white text-xs font-bold"
@@ -146,7 +146,7 @@
                 <td class="px-4 py-3.5 font-mono text-gray-700 text-xs font-semibold tabular-nums">{{ $row->waktu_masuk?->format('H:i:s') ?? '—' }}</td>
                 <td class="px-4 py-3.5 font-mono text-xs tabular-nums {{ $lengkap ? 'text-gray-700 font-semibold' : 'text-gray-300' }}">
                     @if($row->foto_keluar)
-                    <button onclick="openPhoto('{{ Storage::disk('public')->url($row->foto_keluar) }}', 'Pulang — {{ addslashes($row->siswa->nama) }}')"
+                    <button onclick="openPhoto('{{ route('absensi.foto.show', ['path' => $row->foto_keluar]) }}', 'Pulang — {{ addslashes($row->siswa->nama) }}')"
                             class="hover:text-[#FF8533] transition-colors underline decoration-dotted">{{ $row->waktu_keluar->format('H:i:s') }}</button>
                     @else
                     {{ $row->waktu_keluar?->format('H:i:s') ?? '—' }}

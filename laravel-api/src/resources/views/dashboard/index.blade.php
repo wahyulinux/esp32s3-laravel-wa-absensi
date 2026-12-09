@@ -225,7 +225,7 @@
                 {{-- Foto / Avatar --}}
                 <div class="w-10 h-10 rounded-full overflow-hidden shrink-0 ring-2 {{ $absensi->waktu_keluar ? 'ring-[#2E5A27]/40' : 'ring-[#FF8533]/40' }}">
                     @if($absensi->foto_masuk)
-                    <img src="{{ Storage::disk('public')->url($absensi->foto_masuk) }}" class="w-full h-full object-cover"
+                    <img src="{{ route('absensi.foto.show', ['path' => $absensi->foto_masuk]) }}" class="w-full h-full object-cover"
                          onerror="this.outerHTML='<div class=\'w-full h-full flex items-center justify-center text-white text-xs font-bold\' style=\'background:{{ avatarColor($absensi->siswa->nama) }}\'>{{ avatarInitials($absensi->siswa->nama) }}</div>'">
                     @else
                     <div class="w-full h-full flex items-center justify-center text-white text-xs font-bold"

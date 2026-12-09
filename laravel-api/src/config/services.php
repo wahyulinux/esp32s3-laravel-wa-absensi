@@ -39,4 +39,8 @@ return [
         'url' => env('WA_GATEWAY_URL', 'http://wa-gateway:3001'),
     ],
 
+    'absensi_photo' => [
+        'max_bytes' => (int) env('ABSENSI_MAX_PHOTO_BYTES', 5242880),
+    ],
+
 ];

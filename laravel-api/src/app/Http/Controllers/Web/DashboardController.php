@@ -100,7 +100,7 @@ class DashboardController extends Controller
             'device_id'    => $a->device_id,
             'waktu_masuk'  => $a->waktu_masuk?->format('H:i'),
             'waktu_keluar' => $a->waktu_keluar?->format('H:i'),
-            'foto_url'     => $a->foto_masuk ? Storage::disk('public')->url($a->foto_masuk) : null,
+            'foto_url'     => $a->foto_masuk_url,
             'avatar_color' => avatarColor($a->siswa->nama),
             'initials'     => avatarInitials($a->siswa->nama),
         ]));

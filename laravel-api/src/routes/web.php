@@ -11,6 +11,7 @@ use App\Http\Controllers\Web\WebJurusanController;
 use App\Http\Controllers\Web\WebKelasController;
 use App\Http\Controllers\Web\WebPenggunaController;
 use App\Http\Controllers\Web\WebSiswaController;
+use App\Http\Controllers\FotoAbsensiController;
 use App\Services\WaService;
 use Illuminate\Support\Facades\Route;
 
@@ -41,6 +42,10 @@ Route::prefix('absensi')->name('absensi.')->group(function () {
 
 // ── Operator & Admin ─────────────────────────────────────────────────────
 Route::middleware('auth')->group(function () {
+    Route::get('/absensi/foto/{path}', [FotoAbsensiController::class, 'show'])
+        ->where('path', '.*')
+        ->name('absensi.foto.show');
+
     Route::get('/absensi/export', [ExportController::class, 'absensi'])->name('absensi.export');
 
     Route::resource('siswa', WebSiswaController::class)->except(['show', 'destroy']);

@@ -156,16 +156,16 @@
                 <td class="px-4 py-3">
                     <div class="flex gap-1.5">
                         @if($row->foto_masuk)
-                        <button onclick="openPhoto('{{ Storage::disk('public')->url($row->foto_masuk) }}','Masuk — {{ addslashes($row->siswa->nama) }}')"
+                        <button onclick="openPhoto('{{ route('absensi.foto.show', ['path' => $row->foto_masuk]) }}','Masuk — {{ addslashes($row->siswa->nama) }}')"
                                 class="w-7 h-7 rounded-lg overflow-hidden hover:ring-2 hover:ring-[#FF8533] transition-all" title="Foto Masuk">
-                            <img src="{{ Storage::disk('public')->url($row->foto_masuk) }}" class="w-full h-full object-cover"
+                            <img src="{{ route('absensi.foto.show', ['path' => $row->foto_masuk]) }}" class="w-full h-full object-cover"
                                  onerror="this.parentElement.innerHTML='<div class=\'w-full h-full flex items-center justify-center bg-gray-100 text-gray-400 text-xs\'>M</div>'">
                         </button>
                         @endif
                         @if($row->foto_keluar)
-                        <button onclick="openPhoto('{{ Storage::disk('public')->url($row->foto_keluar) }}','Pulang — {{ addslashes($row->siswa->nama) }}')"
+                        <button onclick="openPhoto('{{ route('absensi.foto.show', ['path' => $row->foto_keluar]) }}','Pulang — {{ addslashes($row->siswa->nama) }}')"
                                 class="w-7 h-7 rounded-lg overflow-hidden hover:ring-2 hover:ring-[#2E5A27] transition-all" title="Foto Pulang">
-                            <img src="{{ Storage::disk('public')->url($row->foto_keluar) }}" class="w-full h-full object-cover"
+                            <img src="{{ route('absensi.foto.show', ['path' => $row->foto_keluar]) }}" class="w-full h-full object-cover"
                                  onerror="this.parentElement.innerHTML='<div class=\'w-full h-full flex items-center justify-center bg-gray-100 text-gray-400 text-xs\'>P</div>'">
                         </button>
                         @endif

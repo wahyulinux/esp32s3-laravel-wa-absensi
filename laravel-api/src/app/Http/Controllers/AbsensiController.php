@@ -46,7 +46,28 @@ class AbsensiController extends Controller
             ], 404);
         }
 
-        $binaryImage = base64_decode($validated['image_data'], strict: true);
+        $imageData = $validated['image_data'];
+        if (str_starts_with($imageData, 'data:image/jpeg;base64,')) {
+            $imageData = substr($imageData, strlen('data:image/jpeg;base64,'));
+        } elseif (str_starts_with($imageData, 'data:')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Format foto harus JPEG',
+            ], 422);
+        }
+
+        $imageData = preg_replace('/\s+/', '', $imageData) ?? $imageData;
+        $maxPhotoBytes = (int) config('services.absensi_photo.max_bytes', 5242880);
+        $maxEncodedBytes = (int) ceil($maxPhotoBytes / 3) * 4;
+
+        if (strlen($imageData) > $maxEncodedBytes) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Ukuran foto melebihi batas maksimal',
+            ], 422);
+        }
+
+        $binaryImage = base64_decode($imageData, strict: true);
         if ($binaryImage === false) {
             return response()->json([
                 'success' => false,
@@ -54,8 +75,15 @@ class AbsensiController extends Controller
             ], 422);
         }
 
+        if (strlen($binaryImage) > $maxPhotoBytes || substr($binaryImage, 0, 2) !== "\xFF\xD8") {
+            return response()->json([
+                'success' => false,
+                'message' => 'Foto harus berupa JPEG valid dan tidak melebihi batas ukuran',
+            ], 422);
+        }
+
         $fotoPath = 'absensi/' . now()->format('Y/m/d') . '/' . Str::uuid() . '.jpg';
-        Storage::disk('public')->put($fotoPath, $binaryImage);
+        Storage::disk('foto')->put($fotoPath, $binaryImage);
 
         $absensiHariIni = Absensi::where('siswa_id', $siswa->id)
             ->whereDate('tanggal', today())
@@ -105,7 +133,7 @@ class AbsensiController extends Controller
         if (is_null($absensiHariIni->waktu_keluar)) {
             $menitSejakMasuk = $absensiHariIni->waktu_masuk->diffInMinutes(now());
             if ($menitSejakMasuk < 60) {
-                Storage::disk('public')->delete($fotoPath);
+                Storage::disk('foto')->delete($fotoPath);
                 $sisaMenit = 60 - $menitSejakMasuk;
                 $this->rfidLog->append(
                     rfidUid:    $validated['rfid_uid'],
@@ -160,7 +188,7 @@ class AbsensiController extends Controller
         }
 
         // Sudah masuk & keluar → tolak scan ketiga
-        Storage::disk('public')->delete($fotoPath);
+        Storage::disk('foto')->delete($fotoPath);
         $this->rfidLog->append(
             rfidUid:    $validated['rfid_uid'],
             deviceId:   $deviceId,
