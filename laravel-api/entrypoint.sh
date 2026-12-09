@@ -3,6 +3,11 @@ set -e
 
 cd /app
 
+FOTO_DISK_ROOT="${FOTO_DISK_ROOT:-/data/foto}"
+mkdir -p "$FOTO_DISK_ROOT"
+chown www-data:www-data "$FOTO_DISK_ROOT" 2>/dev/null || true
+chmod 0775 "$FOTO_DISK_ROOT" 2>/dev/null || true
+
 echo "=== Memulai ESP32-CAM API (Development) ==="
 
 # ── Bootstrap: buat proyek Laravel jika belum ada ────────────────────────────
@@ -53,34 +58,49 @@ EOF
 fi
 
 # ── 1. Install dependensi Composer (dengan dev dependencies) ─────────────────
-if [ ! -d "/app/vendor" ]; then
+if [ "${RUN_COMPOSER_INSTALL:-true}" = "true" ] && [ ! -d "/app/vendor" ]; then
     echo "[1/4] Menginstal dependensi Composer..."
     composer install --no-interaction
-else
+elif [ -d "/app/vendor" ]; then
     echo "[1/4] Vendor sudah ada, skip."
+else
+    echo "[1/4] Instalasi Composer dilewati."
 fi
 
 # ── 2. Sinkronkan APP_KEY ke .env jika disuplai dari environment ─────────────
 if [ -n "$APP_KEY" ] && [ "$APP_KEY" != "base64:" ]; then
+    current_key="$APP_KEY"
     sed -i "s|^APP_KEY=.*|APP_KEY=$APP_KEY|" /app/.env
     echo "[2/4] APP_KEY disinkronkan dari environment."
 else
     current_key=$(grep "^APP_KEY=" /app/.env | cut -d= -f2-)
     if [ -z "$current_key" ] || [ "$current_key" = "base64:" ]; then
         php artisan key:generate --force
+        current_key=$(grep "^APP_KEY=" /app/.env | cut -d= -f2-)
         echo "[2/4] APP_KEY digenerate."
     else
         echo "[2/4] APP_KEY sudah tersedia."
     fi
 fi
+export APP_KEY="$current_key"
 
 # ── 3. Migrasi database ──────────────────────────────────────────────────────
 echo "[3/4] Menjalankan migrasi database..."
-php artisan migrate --force
+if [ "${RUN_MIGRATIONS:-true}" = "true" ]; then
+    php artisan migrate --force
+else
+    echo "Migrasi dilewati oleh konfigurasi container."
+fi
 
 # ── 4. Storage symlink ───────────────────────────────────────────────────────
 echo "[4/4] Membuat storage symlink..."
-php artisan storage:link --force 2>/dev/null || true
+if [ "${RUN_STORAGE_LINK:-true}" = "true" ]; then
+    php artisan storage:link --force 2>/dev/null || true
+else
+    echo "Storage symlink dilewati oleh konfigurasi container."
+fi
+
+touch /tmp/laravel-app-ready
 
 echo "=== API siap! Memulai FrankenPHP (dev mode)... ==="
 

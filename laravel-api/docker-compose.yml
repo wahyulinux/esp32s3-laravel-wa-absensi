@@ -1,3 +1,27 @@
+x-laravel-environment: &laravel-environment
+  SERVER_NAME: "${SERVER_NAME:-:80}"
+  APP_ENV: "${APP_ENV:-local}"
+  APP_DEBUG: "true"
+  APP_KEY: "${APP_KEY:-}"
+  APP_URL: "${APP_URL:-http://localhost}"
+  DB_CONNECTION: pgsql
+  DB_HOST: db
+  DB_PORT: 5432
+  DB_DATABASE: "${DB_DATABASE:-espcam_db}"
+  DB_USERNAME: "${DB_USERNAME:-espcam}"
+  DB_PASSWORD: "${DB_PASSWORD:-secret}"
+  QUEUE_CONNECTION: database
+  DB_QUEUE_RETRY_AFTER: "180"
+  WA_DRIVER: "${WA_DRIVER:-evolution}"
+  EVOLUTION_API_URL: "${EVOLUTION_API_URL:-http://evolution-api:8080}"
+  EVOLUTION_API_KEY: "${EVOLUTION_API_KEY:?Set EVOLUTION_API_KEY in laravel-api/.env}"
+  EVOLUTION_INSTANCE: "${EVOLUTION_INSTANCE:-absensi}"
+  WA_GATEWAY_URL: "http://wa-gateway:3001"
+  WA_MIN_DELAY_MS: "${WA_MIN_DELAY_MS:-3000}"
+  WA_MAX_DELAY_MS: "${WA_MAX_DELAY_MS:-8000}"
+  ABSENSI_MAX_PHOTO_BYTES: "${ABSENSI_MAX_PHOTO_BYTES:-5242880}"
+  FOTO_DISK_ROOT: /data/foto
+
 services:
   app:
     build:
@@ -14,22 +38,42 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
-    environment:
-      SERVER_NAME: "${SERVER_NAME:-:80}"
-      APP_ENV: "${APP_ENV:-local}"
-      APP_DEBUG: "true"
-      APP_KEY: "${APP_KEY}"
-      APP_URL: "${APP_URL:-http://localhost}"
-      DB_CONNECTION: pgsql
-      DB_HOST: db
-      DB_PORT: 5432
-      DB_DATABASE: "${DB_DATABASE:-espcam_db}"
-      DB_USERNAME: "${DB_USERNAME:-espcam}"
-      DB_PASSWORD: "${DB_PASSWORD:-secret}"
-      WA_GATEWAY_URL: "http://wa-gateway:3001"
+      - "${FOTO_HOST_PATH:-./storage-foto}:/data/foto"
+    environment: *laravel-environment
     depends_on:
       db:
         condition: service_healthy
+      evolution-api:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /tmp/laravel-app-ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+  queue-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: espcam-queue-worker
+    restart: unless-stopped
+    command: ["php", "artisan", "queue:work", "database", "--queue=wa", "--sleep=1", "--tries=3", "--timeout=120"]
+    volumes:
+      - ./src:/app
+      - "${FOTO_HOST_PATH:-./storage-foto}:/data/foto"
+    environment:
+      <<: *laravel-environment
+      RUN_COMPOSER_INSTALL: "false"
+      RUN_MIGRATIONS: "false"
+      RUN_STORAGE_LINK: "false"
+    depends_on:
+      app:
+        condition: service_healthy
+      db:
+        condition: service_healthy
+      evolution-api:
+        condition: service_started
 
   db:
     image: postgres:16-alpine
@@ -47,7 +91,71 @@ services:
       timeout: 10s
       retries: 20
 
+  evolution-api:
+    image: evoapicloud/evolution-api:v2.3.8
+    container_name: evolution-api
+    restart: unless-stopped
+    environment:
+      SERVER_URL: "${EVOLUTION_SERVER_URL:-http://evolution-api:8080}"
+      SERVER_PORT: "8080"
+      DEL_INSTANCE: "false"
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_URI: "postgresql://evolution:${EVOLUTION_DB_PASSWORD:?Set EVOLUTION_DB_PASSWORD in laravel-api/.env}@evolution-db:5432/evolution?schema=evolution_api"
+      DATABASE_CONNECTION_CLIENT_NAME: absensi_evolution
+      DATABASE_SAVE_DATA_INSTANCE: "true"
+      DATABASE_SAVE_DATA_NEW_MESSAGE: "true"
+      DATABASE_SAVE_MESSAGE_UPDATE: "true"
+      DATABASE_SAVE_DATA_CONTACTS: "true"
+      DATABASE_SAVE_DATA_CHATS: "true"
+      DATABASE_SAVE_DATA_LABELS: "true"
+      DATABASE_SAVE_DATA_HISTORIC: "true"
+      CACHE_REDIS_ENABLED: "true"
+      CACHE_REDIS_URI: redis://evolution-redis:6379/6
+      CACHE_REDIS_TTL: "604800"
+      CACHE_REDIS_PREFIX_KEY: absensi_evolution
+      CACHE_REDIS_SAVE_INSTANCES: "false"
+      AUTHENTICATION_API_KEY: "${EVOLUTION_API_KEY:?Set EVOLUTION_API_KEY in laravel-api/.env}"
+      CONFIG_SESSION_PHONE_CLIENT: "Sistem Absensi SMKS Nurul Amalia"
+      CONFIG_SESSION_PHONE_NAME: Chrome
+    volumes:
+      - evolution_instances:/evolution/instances
+    depends_on:
+      evolution-db:
+        condition: service_healthy
+      evolution-redis:
+        condition: service_healthy
+
+  evolution-db:
+    image: postgres:15-alpine
+    container_name: evolution-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: evolution
+      POSTGRES_USER: evolution
+      POSTGRES_PASSWORD: "${EVOLUTION_DB_PASSWORD:?Set EVOLUTION_DB_PASSWORD in laravel-api/.env}"
+    volumes:
+      - evolution_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U evolution -d evolution"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+
+  evolution-redis:
+    image: redis:7-alpine
+    container_name: evolution-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - evolution_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
   wa-gateway:
+    profiles: ["legacy-wa"]
     build:
       context: ./wa-gateway
       dockerfile: Dockerfile
@@ -63,3 +171,6 @@ volumes:
   caddy_data:
   caddy_config:
   wa_session:
+  evolution_instances:
+  evolution_db_data:
+  evolution_redis_data:

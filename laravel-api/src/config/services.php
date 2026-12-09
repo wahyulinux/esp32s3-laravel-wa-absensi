@@ -44,7 +44,7 @@ return [
         ],
         'legacy' => [
             'url' => env('WA_GATEWAY_URL', 'http://wa-gateway:3001'),
-            'public_url' => env('WA_GATEWAY_PUBLIC_URL', 'http://localhost:3001'),
+            'public_url' => env('WA_GATEWAY_PUBLIC_URL'),
         ],
     ],
 

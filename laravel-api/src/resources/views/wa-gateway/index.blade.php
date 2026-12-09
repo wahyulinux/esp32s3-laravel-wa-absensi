@@ -38,6 +38,7 @@
 const waStatusUrl = @json(route('wa-gateway.status'));
 const waPairingUrl = @json(route('wa-gateway.pairing'));
 const waCsrf = @json(csrf_token());
+const initialWaPairing = @json($initialPairing);
 const waConnectionState = document.getElementById('wa-connection-state');
 const waPairButton = document.getElementById('wa-pair-button');
 
@@ -73,32 +74,7 @@ async function requestWaPairing() {
             headers: {'Accept': 'application/json', 'X-CSRF-TOKEN': waCsrf},
         });
         const data = await response.json();
-        resultPanel.textContent = data.message || (data.success ? 'QR siap dipindai.' : 'QR belum tersedia.');
-
-        if (data.url) {
-            resultPanel.innerHTML = '';
-            const link = document.createElement('a');
-            link.href = data.url;
-            link.target = '_blank';
-            link.rel = 'noopener';
-            link.className = 'font-semibold text-blue-700 underline';
-            link.textContent = 'Buka halaman pairing gateway lama';
-            resultPanel.append(link);
-        }
-
-        if (data.qr_base64 || data.pairing_code) {
-            const qrImage = document.getElementById('wa-qr-image');
-            if (data.qr_base64) {
-                qrImage.src = data.qr_base64.startsWith('data:') ? data.qr_base64 : `data:image/png;base64,${data.qr_base64}`;
-                qrImage.classList.remove('hidden');
-            } else {
-                qrImage.classList.add('hidden');
-                qrImage.removeAttribute('src');
-            }
-            document.getElementById('wa-pairing-code').textContent = data.pairing_code || '';
-            qrPanel.classList.remove('hidden');
-            qrPanel.classList.add('flex');
-        }
+        displayWaPairing(data);
 
         if (data.connected) refreshWaStatus();
     } catch (_) {
@@ -108,7 +84,40 @@ async function requestWaPairing() {
     }
 }
 
+function displayWaPairing(data) {
+    const resultPanel = document.getElementById('wa-pair-result');
+    const qrPanel = document.getElementById('wa-qr-panel');
+    const qrImage = document.getElementById('wa-qr-image');
+    resultPanel.classList.remove('hidden');
+    resultPanel.textContent = data.message || (data.success ? 'QR siap dipindai.' : 'QR belum tersedia.');
+
+    if (data.url) {
+        resultPanel.textContent = '';
+        const link = document.createElement('a');
+        link.href = data.url;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.className = 'font-semibold text-blue-700 underline';
+        link.textContent = 'Buka halaman pairing gateway lama';
+        resultPanel.append(link);
+    }
+
+    if (data.qr_base64 || data.pairing_code) {
+        if (data.qr_base64) {
+            qrImage.src = data.qr_base64.startsWith('data:') ? data.qr_base64 : `data:image/png;base64,${data.qr_base64}`;
+            qrImage.classList.remove('hidden');
+        } else {
+            qrImage.classList.add('hidden');
+            qrImage.removeAttribute('src');
+        }
+        document.getElementById('wa-pairing-code').textContent = data.pairing_code || '';
+        qrPanel.classList.remove('hidden');
+        qrPanel.classList.add('flex');
+    }
+}
+
 refreshWaStatus();
 setInterval(refreshWaStatus, 10000);
+if (initialWaPairing) displayWaPairing(initialWaPairing);
 </script>
 @endpush

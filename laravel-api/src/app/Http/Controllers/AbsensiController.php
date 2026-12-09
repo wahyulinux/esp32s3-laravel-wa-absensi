@@ -8,6 +8,7 @@ use App\Models\Siswa;
 use App\Services\RfidLogService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -288,9 +289,10 @@ class AbsensiController extends Controller
     private function queueWaNotification(string $nomor, string $caption, string $fotoPath): void
     {
         try {
-            SendWaAbsensiJob::dispatch($nomor, $caption, $fotoPath)
+            $job = (new SendWaAbsensiJob($nomor, $caption, $fotoPath))
                 ->onConnection('database')
                 ->onQueue('wa');
+            Bus::dispatch($job);
         } catch (\Throwable $exception) {
             Log::error('[WA] Gagal memasukkan notifikasi absensi ke antrean', [
                 'exception' => $exception::class,

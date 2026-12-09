@@ -1,200 +1,162 @@
-# Sistem Absensi Siswa — ESP32-S3 CAM + RFID RC522
+# Sistem Absensi SMKS Nurul Amalia
 
-Sistem absensi otomatis berbasis IoT untuk sekolah. Setiap siswa menempelkan kartu RFID ke perangkat ESP32-S3 yang dipasang di ruangan; kamera otomatis memotret wajah, server mencatat waktu masuk/keluar, dan notifikasi beserta foto terkirim ke WhatsApp orang tua.
-
----
+Sistem absensi siswa menggunakan ESP32-S3, RFID, Laravel, PostgreSQL, dan WhatsApp. Firmware tetap mengirim request `POST /api/v1/absensi` seperti sebelumnya. Laravel menyimpan data absensi dan foto, lalu memasukkan notifikasi ke antrean agar proses scan tidak menunggu gateway WhatsApp.
 
 ## Arsitektur
 
-```
-┌─────────────────────┐        HTTP POST        ┌──────────────────────────────────┐
-│  ESP32-S3 WROOM CAM │ ──── /api/v1/absensi ──► │  Laravel 11 + FrankenPHP         │
-│  + RFID RC522       │ ──── /api/v1/heartbeat ─► │  (container: espcam-api)         │
-└─────────────────────┘                           │                                  │
-                                                  │  ┌──────────────────────────┐   │
-                                                  │  │  PostgreSQL 16           │   │
-                                                  │  │  (container: espcam-db)  │   │
-                                                  │  └──────────────────────────┘   │
-                                                  └──────────────┬───────────────────┘
-                                                                 │ HTTP POST /send-image
-                                                                 ▼
-                                                  ┌──────────────────────────────────┐
-                                                  │  WA Gateway (Node.js + Baileys)  │
-                                                  │  (container: wa-gateway :3001)   │
-                                                  └──────────────────────────────────┘
-                                                                 │
-                                                                 ▼
-                                                       WhatsApp orang tua
+```text
+ESP32-S3 + RFID
+    | POST /api/v1/absensi (rfid_uid, image_data, device_id)
+    v
+Laravel API -----> PostgreSQL aplikasi
+    |               foto JPEG -> folder host FOTO_HOST_PATH
+    |               SendWaAbsensiJob -> jobs table
+    v
+Queue worker (satu proses, jeda acak 3-8 detik)
+    |
+    v
+Evolution API v2.3.8 ---- PostgreSQL 15
+                          Redis 7
+    |
+    v
+WhatsApp orang tua
 ```
 
----
+Baileys lama tetap ada dan dapat diaktifkan lewat Docker Compose profile `legacy-wa`. Driver default adalah Evolution API. Sistem mengirim notifikasi individual dari absensi; tidak ada fitur broadcast massal.
 
-## Fitur
+## Container
 
-- **Absensi RFID + Foto** — scan kartu → kamera ambil foto → catat masuk/keluar
-- **Notifikasi WhatsApp** — foto + info absen dikirim ke nomor orang tua secara otomatis
-- **Multi-ruangan** — setiap ESP32 punya ID ruangan (R1, R2, …); terlihat di semua tampilan
-- **Monitoring ESP32** — heartbeat setiap 60 detik; dashboard menampilkan status online/warning/offline tiap ruangan
-- **Log UID Kartu** — setiap scan RFID tercatat di memory (7 hari, tanpa tabel DB), bisa difilter per status
-- **Dashboard web** — rekap hari ini, rekap bulanan, export CSV, manajemen data siswa
-- **WA Gateway panel** — status koneksi WhatsApp di sidebar + tombol disconnect
+| Service | Fungsi | Port host |
+|---|---|---|
+| `app` | Laravel API dan dashboard | `APP_PORT`, `APP_HTTPS_PORT` |
+| `queue-worker` | Menjalankan job notifikasi WhatsApp satu per satu | tidak dipublikasikan |
+| `db` | PostgreSQL aplikasi | internal Docker |
+| `evolution-api` | Gateway WhatsApp self-hosted | internal Docker |
+| `evolution-db` | Metadata Evolution API | internal Docker |
+| `evolution-redis` | Cache Evolution API | internal Docker |
+| `wa-gateway` | Gateway Baileys lama, hanya dengan profile | `3001` |
 
----
+Evolution API dipatok ke image `evoapicloud/evolution-api:v2.3.8`. Instance dan sesi persisten berada di volume Docker `evolution_instances` dan database Evolution. WhatsApp Business maupun WhatsApp biasa dapat dicoba sebagai perangkat tertaut melalui QR Evolution; keberhasilan pairing tetap bergantung pada aplikasi dan kebijakan WhatsApp.
 
-## Struktur Proyek
+## Instalasi Docker
 
-```
-espcam32s3-base64-api/
-├── espcam32s3-base64-api.ino   # Firmware Arduino (ESP32-S3)
-└── laravel-api/
-    ├── docker-compose.yml       # Orkestrasi: app + db + wa-gateway
-    ├── Dockerfile               # FrankenPHP image
-    ├── Caddyfile                # Konfigurasi web server
-    ├── entrypoint.sh            # Migrasi + storage link saat startup
-    ├── setup.sh                 # Setup awal (buat proyek Laravel, copy stubs)
-    ├── .env                     # Konfigurasi Docker Compose
-    ├── src/                     # Kode sumber Laravel
-    │   ├── app/
-    │   │   ├── Http/Controllers/
-    │   │   │   ├── AbsensiController.php      # API: terima scan ESP32
-    │   │   │   ├── HeartbeatController.php    # API: heartbeat ESP32
-    │   │   │   ├── SiswaController.php        # API: manajemen siswa
-    │   │   │   └── Web/
-    │   │   │       ├── DashboardController.php
-    │   │   │       ├── WebAbsensiController.php
-    │   │   │       ├── WebSiswaController.php
-    │   │   │       ├── RfidLogController.php
-    │   │   │       └── ExportController.php
-    │   │   ├── Models/
-    │   │   │   ├── Siswa.php
-    │   │   │   ├── Absensi.php
-    │   │   │   └── Device.php
-    │   │   └── Services/
-    │   │       ├── WaService.php        # Kirim pesan/foto ke WA Gateway
-    │   │       └── RfidLogService.php   # In-memory RFID scan log (Cache)
-    │   ├── database/migrations/
-    │   └── resources/views/             # Blade + Tailwind CSS
-    └── wa-gateway/
-        ├── Dockerfile
-        ├── package.json
-        └── src/index.js                 # Express + Baileys WA client
-```
-
----
-
-## Komponen Hardware
-
-| Komponen | Keterangan |
-|---|---|
-| ESP32-S3 WROOM CAM | Modul kamera + WiFi utama |
-| RFID RC522 | Reader kartu RFID 13.56 MHz (SPI) |
-| Kartu RFID MIFARE 1K | Satu kartu per siswa |
-| Buzzer Aktif 5V | Umpan balik audio per status scan |
-
-**Wiring RFID RC522 → ESP32-S3:**
-
-| RC522 | ESP32-S3 GPIO |
-|---|---|
-| SS (SDA) | 2 |
-| SCK | 1 |
-| MOSI | 3 |
-| MISO | 46 |
-| RST | 45 |
-| 3.3V / GND | 3.3V / GND |
-
-**Wiring Buzzer → ESP32-S3:**
-
-| Buzzer | ESP32-S3 GPIO |
-|---|---|
-| + (positif) | 14 (default, ubah `BUZZER_PIN` jika perlu) |
-| − (negatif) | GND |
-
----
-
-## Instalasi & Menjalankan
-
-### Prasyarat
-
-- Docker & Docker Compose
-- Arduino IDE 2.x (untuk flash firmware)
-
-### 1. Clone & konfigurasi
+Jalankan dari folder `laravel-api`:
 
 ```bash
-git clone <repo-url>
-cd espcam32s3-base64-api/laravel-api
-cp .env.example .env   # atau edit langsung
-nano .env
+cp .env.example .env
 ```
 
-Variabel penting di `.env`:
+Edit `.env` sebelum menjalankan Compose:
 
-```env
-APP_URL=http://<IP-SERVER>
-APP_PORT=80
-DB_DATABASE=espcam_db
-DB_USERNAME=espcam
-DB_PASSWORD=secret
-```
+- Set `APP_URL` ke alamat LAN server, misalnya `http://192.168.1.10`.
+- Isi `APP_KEY` dengan key Laravel baru. Jika kosong, entrypoint akan membuat key dan meneruskannya ke app serta worker.
+- Ganti `DB_PASSWORD` dan `EVOLUTION_DB_PASSWORD` dengan password database yang kuat.
+- Ganti `EVOLUTION_API_KEY` dengan nilai acak panjang. Key ini dipakai bersama oleh Laravel dan Evolution API.
+- Atur `FOTO_HOST_PATH` ke direktori foto yang ingin dipakai.
 
-### 2. Setup Laravel (pertama kali)
+Contoh membuat key acak dengan PHP:
 
 ```bash
-chmod +x setup.sh
-./setup.sh
+php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
 ```
 
-Script ini membuat proyek Laravel baru di `src/` dan menyalin file kustom dari `stubs/`.
-
-### 3. Jalankan semua container
+Kemudian bangun dan jalankan service:
 
 ```bash
 docker compose up -d --build
+docker compose ps
 ```
 
-Container yang berjalan:
+Compose menyiapkan aplikasi, dua database, Redis, Evolution API, dan worker. Evolution API tidak membuka port ke jaringan host; pairing dilakukan melalui panel Laravel. Migrasi Laravel yang sudah tersedia membuat tabel antrean `jobs`, sehingga tidak ada perubahan skema database absensi.
 
-| Container | Port | Deskripsi |
-|---|---|---|
-| `espcam-api` | 80 / 443 | Laravel API + Web UI |
-| `espcam-db` | — (internal) | PostgreSQL 16 |
-| `wa-gateway` | 3001 | WhatsApp Gateway |
+## Menyambungkan WhatsApp
 
-### 4. Flash firmware ESP32
+Buat instance dan minta QR dari Evolution API:
 
-Buka `espcam32s3-base64-api.ino` di Arduino IDE, sesuaikan konfigurasi:
-
-```cpp
-const char* ssid         = "nama-wifi";
-const char* password     = "password-wifi";
-const char* server_url   = "http://<IP-SERVER>/api/v1/absensi";
-const char* heartbeat_url = "http://<IP-SERVER>/api/v1/heartbeat";
-const char* device_id    = "R1";   // ganti per ruangan: R1, R2, R3, ...
+```bash
+docker compose exec app php artisan wa:setup
 ```
 
-Library yang dibutuhkan (Arduino Library Manager):
-- `MFRC522` by GithubCommunity
-- `ArduinoJson` by Benoit Blanchon
-- `esp32` board package (Espressif)
+Masuk ke dashboard menggunakan akun admin dan buka halaman Koneksi WhatsApp dari kartu status di sidebar. QR yang baru dibuat akan tampil selama satu menit; jika sudah kedaluwarsa, pilih **Tampilkan QR** untuk meminta yang baru. Di WhatsApp pada ponsel, buka **Perangkat tertaut** > **Tautkan perangkat**, lalu scan QR. Langkah yang sama berlaku untuk aplikasi WhatsApp Business maupun WhatsApp biasa.
 
-### 5. Hubungkan WhatsApp
+Status koneksi dapat diperiksa dari kartu sidebar atau halaman Koneksi WhatsApp. Gunakan tombol putuskan koneksi jika perlu mengulang pairing. Perintah setup tidak menghapus instance atau sesi yang sudah tersimpan.
 
-Buka `http://<IP-SERVER>:3001` di browser → scan QR Code dengan WhatsApp → koneksi tersambung.
+Untuk menguji pesan teks dan foto JPEG yang bisa dibaca container:
 
-Status koneksi juga terlihat di sidebar web app. Gunakan tombol power (🔴) untuk disconnect.
+```bash
+docker compose exec app php artisan wa:test 081234567890 --gambar=/data/foto/uji.jpg
+```
 
----
+Jika opsi `--gambar` tidak diberikan, command hanya mengirim pesan teks. Path foto boleh berupa path relatif di disk `foto` atau path file yang dapat dibaca di dalam container. Kemudian lihat worker:
 
-## API Endpoints
+```bash
+docker compose logs -f queue-worker
+```
 
-### ESP32 → Server
+Terakhir, scan kartu RFID dari ESP32 dan pastikan respons endpoint absensi tetap sukses, record masuk ke database, job diproses worker, dan foto beserta caption diterima nomor tujuan.
 
-| Method | URL | Deskripsi |
-|---|---|---|
-| `POST` | `/api/v1/absensi` | Kirim scan RFID + foto (base64) |
-| `POST` | `/api/v1/heartbeat` | Heartbeat perangkat (setiap 60 detik) |
+### Memakai Baileys lama
 
-**Body POST `/api/v1/absensi`:**
+Atur `WA_DRIVER=legacy-baileys`, lalu jalankan servicenya dengan profile:
+
+```bash
+docker compose --profile legacy-wa up -d --build wa-gateway
+docker compose up -d --build app queue-worker
+```
+
+Endpoint Node.js lama dan volume sesi `wa_session` tetap digunakan oleh driver ini. Untuk pairing, halaman koneksi menautkan ke gateway lama pada port 3001. Kembalikan `WA_DRIVER=evolution` untuk memakai Evolution API.
+
+## Variabel lingkungan
+
+Compose menggunakan `laravel-api/.env`. Variabel penting:
+
+| Variabel | Kegunaan |
+|---|---|
+| `WA_DRIVER` | `evolution` (default) atau `legacy-baileys` |
+| `EVOLUTION_API_KEY` | API key yang sama untuk Evolution API dan Laravel; jangan commit nilai aktual |
+| `EVOLUTION_API_URL` | URL internal Laravel ke Evolution API, default `http://evolution-api:8080` |
+| `EVOLUTION_INSTANCE` | Nama instance, default `absensi` |
+| `EVOLUTION_DB_PASSWORD` | Password database Evolution |
+| `WA_MIN_DELAY_MS` | Jeda minimum antar job, default `3000` |
+| `WA_MAX_DELAY_MS` | Jeda maksimum antar job, default `8000` |
+| `FOTO_HOST_PATH` | Direktori foto di host, default `./storage-foto` |
+| `FOTO_DISK_ROOT` | Direktori foto di container, gunakan `/data/foto` |
+| `ABSENSI_MAX_PHOTO_BYTES` | Ukuran maksimum JPEG hasil decode, default `5242880` byte |
+| `DB_QUEUE_RETRY_AFTER` | Waktu lock queue, Compose mengatur `180` detik |
+
+`WA_GATEWAY_URL` hanya dipakai driver Baileys lama. `WA_GATEWAY_PUBLIC_URL` opsional untuk alamat browser gateway lama jika host tidak dapat diturunkan dari request.
+
+## Penyimpanan dan privasi foto
+
+Foto dari `image_data` diperiksa sebagai base64, harus memiliki header JPEG `FF D8`, dan dibatasi oleh `ABSENSI_MAX_PHOTO_BYTES`. File disimpan dengan bentuk path relatif:
+
+```text
+absensi/YYYY/MM/DD/{uuid}.jpg
+```
+
+Database hanya menyimpan path relatif di kolom `foto_masuk` dan `foto_keluar`. Laravel men-stream gambar melalui route yang membutuhkan autentikasi; foto ini tidak dipublikasikan lewat `storage:link`. Path host dapat diganti kapan saja lewat `FOTO_HOST_PATH` selama isi folder ikut dipindahkan. Contoh:
+
+```env
+# Windows / Docker Desktop
+FOTO_HOST_PATH=D:/absensi-foto
+
+# Linux
+FOTO_HOST_PATH=/mnt/hdd/absensi-foto
+```
+
+Pastikan Docker dapat menulis ke direktori tersebut. Entrypoint membuat folder `/data/foto` dan mencoba mengatur izin tulis untuk user web. Backup folder foto bersama backup database aplikasi; backup database Evolution dan volume `evolution_instances` agar data pairing dapat dipulihkan. Foto lama yang tersimpan di `storage/app/public` tidak dipindah otomatis; route foto masih menyediakan fallback baca untuk path lama.
+
+Pembersihan foto bersifat manual dan nonaktif jika opsi hari tidak diberikan:
+
+```bash
+docker compose exec app php artisan foto:bersihkan --hari=90
+```
+
+Command tersebut menghapus foto di disk `foto` yang tanggal foldernya lebih lama dari batas hari yang diminta.
+
+## API absensi ESP32
+
+Format request firmware tetap:
 
 ```json
 {
@@ -204,120 +166,21 @@ Status koneksi juga terlihat di sidebar web app. Gunakan tombol power (🔴) unt
 }
 ```
 
-**Response status:**
+Endpoint `POST /api/v1/absensi` tetap melakukan pencatatan masuk/keluar dan mengembalikan format respons yang sama. Notifikasi WA dimasukkan ke job database dan dikirim setelah request selesai. Jika pengiriman WA gagal, worker melakukan retry dengan backoff; absensi tersimpan tidak dibatalkan. Dengan satu worker, jeda acak default 3-8 detik membatasi laju pengiriman. Pada 1.500 notifikasi per hari, jeda saja memakai sekitar 1,25-3,33 jam per hari, ditambah waktu proses gateway. Semua foto tetap dikirim bersama caption.
 
-| HTTP | `status` | Arti |
-|---|---|---|
-| 201 | `masuk` | Absen masuk berhasil dicatat |
-| 200 | `keluar` | Absen pulang berhasil dicatat |
-| 409 | `sudah_lengkap` | Sudah absen masuk & pulang hari ini |
-| 422 | `terlalu_cepat` | Scan pulang < 1 jam setelah masuk (ditolak) |
-| 404 | — | Kartu tidak terdaftar / siswa tidak aktif |
+## Risiko dan operasional
 
-**Body POST `/api/v1/heartbeat`:**
+Evolution API menggunakan integrasi WhatsApp tidak resmi pada mode Baileys. Ada risiko akun atau nomor dibatasi oleh WhatsApp. Gunakan satu nomor testing, hindari pola pengiriman yang tidak wajar, dan pantau status koneksi serta `docker compose logs -f queue-worker evolution-api`. Jangan membagikan API key, QR pairing, atau volume sesi. Jangan menambahkan pengiriman massal ke sistem ini.
 
-```json
-{
-  "device_id": "R1",
-  "ip": "192.168.1.x",
-  "firmware_version": "1.0.0"
-}
-```
+## Perangkat keras
 
-### Manajemen Siswa
-
-| Method | URL | Deskripsi |
-|---|---|---|
-| `GET` | `/api/v1/siswa` | Daftar siswa (filter: `kelas`, `aktif`) |
-| `POST` | `/api/v1/siswa` | Tambah siswa baru |
-| `GET` | `/api/v1/siswa/{id}` | Detail siswa |
-| `PUT` | `/api/v1/siswa/{id}` | Update data siswa |
-| `DELETE` | `/api/v1/siswa/{id}` | Nonaktifkan siswa |
-| `GET` | `/api/v1/siswa/{id}/rekap` | Rekap absensi bulanan |
-
-### Rekap Absensi
-
-| Method | URL | Parameter |
-|---|---|---|
-| `GET` | `/api/v1/absensi` | `tanggal`, `siswa_id`, `kelas`, `bulan`, `tahun`, `per_page` |
-| `GET` | `/api/v1/absensi/{id}` | Detail satu record |
-
-### Kesehatan Server
-
-```
-GET /api/health
-```
-
----
-
-## Halaman Web
-
-| URL | Deskripsi |
+| Komponen | Keterangan |
 |---|---|
-| `/` | Dashboard — rekap hari ini + monitoring perangkat |
-| `/absensi/hari-ini` | Tabel absensi hari ini (live refresh) |
-| `/absensi/rekap` | Rekap bulanan dengan filter kelas |
-| `/absensi/export` | Export CSV |
-| `/siswa` | Manajemen data siswa & kartu RFID |
-| `/rfid-log` | Log setiap scan RFID (7 hari, filter status) |
+| ESP32-S3 WROOM CAM | Modul kamera dan WiFi |
+| RFID RC522 | Reader RFID 13.56 MHz |
+| Kartu RFID MIFARE 1K | Satu kartu per siswa |
+| Buzzer aktif 5V | Umpan balik status scan |
 
----
+Wiring RC522 ke ESP32-S3: SS/SDA GPIO 2, SCK GPIO 1, MOSI GPIO 3, MISO GPIO 46, RST GPIO 45, daya 3.3V dan GND. Buzzer aktif menggunakan GPIO 14 secara default.
 
-## Logika Absensi
-
-```
-Scan RFID
-    │
-    ├─ Kartu tidak ditemukan → tidak_dikenal (404) 🔴 3 beep cepat
-    │
-    └─ Siswa ditemukan
-           │
-           ├─ Belum ada record hari ini → MASUK (201) ✅ 2 beep pendek
-           │   └─ Kirim foto + notif WA ke orang tua
-           │
-           ├─ Sudah masuk, belum pulang
-           │   ├─ < 1 jam sejak masuk → terlalu_cepat (422) ⚠️ 3 beep sedang
-           │   └─ ≥ 1 jam sejak masuk → KELUAR (200) ✅ 1 beep panjang
-           │       └─ Kirim foto + notif WA ke orang tua
-           │
-           └─ Sudah masuk & pulang → sudah_lengkap (409) ⚠️ 3 beep sedang
-```
-
----
-
-## Zona Waktu
-
-Aplikasi dikonfigurasi menggunakan **Asia/Jakarta (UTC+7)**. Diatur di `src/config/app.php`:
-
-```php
-'timezone' => 'Asia/Jakarta',
-```
-
----
-
-## WA Gateway
-
-WA Gateway berjalan di port **3001** menggunakan [Baileys](https://github.com/WhiskeySockets/Baileys) (WhatsApp Web API).
-
-| Endpoint | Deskripsi |
-|---|---|
-| `GET /` | Halaman scan QR / status koneksi |
-| `GET /status` | Status JSON (`connected`, `qr`) |
-| `POST /send` | Kirim pesan teks (`to`, `message`) |
-| `POST /send-image` | Kirim foto + caption (`to`, `caption`, `image_base64`) |
-| `POST /logout` | Putuskan sesi + hapus file sesi, lalu reconnect untuk QR baru |
-
-Tombol disconnect juga tersedia di sidebar web app (ikon power merah, muncul hanya saat WA terhubung).
-
-Sesi disimpan di Docker volume `wa_session` sehingga tidak perlu scan QR ulang setelah restart container.
-
----
-
-## Catatan Pengembangan
-
-- **Tailwind CSS** digunakan via CDN (Play CDN) — jangan gunakan `@apply` di `<style>` tag, selalu tulis class langsung di HTML.
-- **Log RFID** disimpan di Laravel Cache (file driver), bukan database — otomatis hangus setelah 7 hari.
-- **Docker bind mount** — jika mengedit file host dan container tidak melihat perubahan, gunakan `docker cp` untuk menyalin file secara eksplisit ke container.
-- **Buzzer** — implementasi menggunakan buzzer aktif (active buzzer) dengan `digitalWrite`. Jika memakai buzzer pasif, ganti dengan `tone(BUZZER_PIN, freq, durasi)`. Pin default GPIO 14, ubah konstanta `BUZZER_PIN` di sketch jika perlu.
-- **Durasi minimal absen pulang** — dikunci 60 menit di server (`AbsensiController`). Ubah nilai `60` pada kondisi `$menitSejakMasuk < 60` untuk menyesuaikan kebijakan sekolah.
-# esp32s3-laravel-wa-absensi
+Firmware berada di file `espcam32s3-base64-api.ino` di root proyek. Ubah SSID, password WiFi, alamat server Laravel, dan `device_id` di sketch sebelum flash. Library Arduino yang diperlukan adalah MFRC522, ArduinoJson, dan paket board ESP32 dari Espressif.

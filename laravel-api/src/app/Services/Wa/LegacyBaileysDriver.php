@@ -98,11 +98,16 @@ class LegacyBaileysDriver implements WaGatewayInterface, WaGatewayManagementInte
 
     public function pairing(): array
     {
+        $publicUrl = config('services.wa.legacy.public_url');
+        if (blank($publicUrl)) {
+            $publicUrl = 'http://'.request()->getHost().':3001';
+        }
+
         return [
             'success' => false,
             'connected' => false,
             'qr' => false,
-            'url' => (string) config('services.wa.legacy.public_url', 'http://localhost:3001'),
+            'url' => $publicUrl,
             'message' => 'QR Baileys tersedia pada halaman gateway lama.',
         ];
     }
