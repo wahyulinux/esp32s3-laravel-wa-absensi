@@ -53,6 +53,11 @@
             <a href="{{ route('dashboard') }}" class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium {{ $isDash ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
                 <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 13h8V3H3v10Zm10 8h8V11h-8v10ZM3 21h8v-6H3v6Zm10-12h8V3h-8v6Z" stroke-width="1.7" stroke-linejoin="round"/></svg>Dashboard
             </a>
+            @php $isCardCheck = request()->routeIs('kartu.check', 'kartu.validate'); @endphp
+            <a href="{{ route('kartu.check') }}" class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium {{ $isCardCheck ? 'bg-blue-50 text-blue-700' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900' }}">
+                <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" stroke-width="1.7"/><path d="M3 10h18m-13 4h4m4 0h.01" stroke-width="1.7" stroke-linecap="round"/></svg>
+                Cek Validitas Kartu
+            </a>
         </div>
         <div class="space-y-1">
             <p class="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Absensi Siswa</p>
