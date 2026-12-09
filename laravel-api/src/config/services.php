@@ -35,12 +35,26 @@ return [
         ],
     ],
 
-    'wa_gateway' => [
-        'url' => env('WA_GATEWAY_URL', 'http://wa-gateway:3001'),
+    'wa' => [
+        'driver' => env('WA_DRIVER', 'evolution'),
+        'evolution' => [
+            'url' => env('EVOLUTION_API_URL', 'http://evolution-api:8080'),
+            'api_key' => env('EVOLUTION_API_KEY'),
+            'instance' => env('EVOLUTION_INSTANCE', 'absensi'),
+        ],
+        'legacy' => [
+            'url' => env('WA_GATEWAY_URL', 'http://wa-gateway:3001'),
+            'public_url' => env('WA_GATEWAY_PUBLIC_URL', 'http://localhost:3001'),
+        ],
     ],
 
     'absensi_photo' => [
         'max_bytes' => (int) env('ABSENSI_MAX_PHOTO_BYTES', 5242880),
+    ],
+
+    'wa_queue' => [
+        'min_delay_ms' => (int) env('WA_MIN_DELAY_MS', 3000),
+        'max_delay_ms' => (int) env('WA_MAX_DELAY_MS', 8000),
     ],
 
 ];

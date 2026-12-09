@@ -2,98 +2,60 @@
 
 namespace App\Services;
 
-use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Storage;
+use App\Contracts\WaGatewayInterface;
+use App\Contracts\WaGatewayManagementInterface;
 
 class WaService
 {
-    private string $baseUrl;
-
-    public function __construct()
-    {
-        $this->baseUrl = rtrim(config('services.wa_gateway.url', env('WA_GATEWAY_URL', 'http://wa-gateway:3001')), '/');
-    }
+    public function __construct(private WaGatewayInterface $gateway) {}
 
     public function send(string $to, string $message): bool
     {
-        if (blank($to)) {
-            return false;
-        }
-
-        try {
-            $response = Http::timeout(10)->post("{$this->baseUrl}/send", [
-                'to'      => $to,
-                'message' => $message,
-            ]);
-
-            if (! $response->successful()) {
-                Log::warning('[WA] Gagal kirim pesan', ['to' => $to, 'status' => $response->status(), 'body' => $response->body()]);
-                return false;
-            }
-
-            return (bool) ($response->json('success') ?? false);
-        } catch (\Throwable $e) {
-            Log::error('[WA] Exception saat kirim pesan', ['to' => $to, 'error' => $e->getMessage()]);
-            return false;
-        }
+        return $this->gateway->kirimTeks($to, $message);
     }
 
     public function sendImage(string $to, string $caption, string $storagePath): bool
     {
-        if (blank($to)) {
-            return false;
-        }
-
-        try {
-            $imageData = base64_encode(Storage::disk('public')->get($storagePath));
-
-            $response = Http::timeout(30)->post("{$this->baseUrl}/send-image", [
-                'to'           => $to,
-                'caption'      => $caption,
-                'image_base64' => $imageData,
-            ]);
-
-            if (! $response->successful()) {
-                Log::warning('[WA] Gagal kirim foto', ['to' => $to, 'status' => $response->status(), 'body' => $response->body()]);
-                return false;
-            }
-
-            return (bool) ($response->json('success') ?? false);
-        } catch (\Throwable $e) {
-            Log::error('[WA] Exception saat kirim foto', ['to' => $to, 'error' => $e->getMessage()]);
-            return false;
-        }
+        return $this->gateway->kirimFoto($to, $caption, $storagePath);
     }
 
     public function status(): array
     {
-        try {
-            $response = Http::timeout(5)->get("{$this->baseUrl}/status");
-            if ($response->successful()) {
-                return [
-                    'online'    => true,
-                    'connected' => (bool) ($response->json('connected') ?? false),
-                    'qr'        => (bool) ($response->json('qr') ?? false),
-                ];
-            }
-        } catch (\Throwable) {
-        }
-        return ['online' => false, 'connected' => false, 'qr' => false];
+        return [
+            ...$this->gateway->statusKoneksi(),
+            'driver' => config('services.wa.driver', 'evolution'),
+        ];
     }
 
     public function isConnected(): bool
     {
-        return $this->status()['connected'];
+        return (bool) ($this->status()['connected'] ?? false);
+    }
+
+    public function setup(): array
+    {
+        if (! ($this->gateway instanceof WaGatewayManagementInterface)) {
+            return ['success' => false, 'message' => 'Driver aktif tidak mendukung pairing.'];
+        }
+
+        return $this->gateway->setup();
+    }
+
+    public function pairing(): array
+    {
+        if (! ($this->gateway instanceof WaGatewayManagementInterface)) {
+            return ['success' => false, 'message' => 'Driver aktif tidak mendukung pairing.'];
+        }
+
+        return $this->gateway->pairing();
     }
 
     public function disconnect(): array
     {
-        try {
-            $response = Http::timeout(10)->post("{$this->baseUrl}/logout");
-            return $response->json() ?? ['success' => true];
-        } catch (\Throwable $e) {
-            return ['success' => false, 'message' => $e->getMessage()];
+        if (! ($this->gateway instanceof WaGatewayManagementInterface)) {
+            return ['success' => false, 'message' => 'Driver aktif tidak mendukung disconnect.'];
         }
+
+        return $this->gateway->disconnect();
     }
 }

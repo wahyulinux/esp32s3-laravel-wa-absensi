@@ -11,8 +11,8 @@ use App\Http\Controllers\Web\WebJurusanController;
 use App\Http\Controllers\Web\WebKelasController;
 use App\Http\Controllers\Web\WebPenggunaController;
 use App\Http\Controllers\Web\WebSiswaController;
+use App\Http\Controllers\Web\WaGatewayController;
 use App\Http\Controllers\FotoAbsensiController;
-use App\Services\WaService;
 use Illuminate\Support\Facades\Route;
 
 // ── Autentikasi ──────────────────────────────────────────────────────────
@@ -74,11 +74,8 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::get('/pengaturan',  [SettingController::class, 'edit'])->name('pengaturan.edit');
     Route::put('/pengaturan',  [SettingController::class, 'update'])->name('pengaturan.update');
 
-    Route::get('/wa-gateway/status', function (WaService $wa) {
-        return response()->json($wa->status());
-    })->name('wa-gateway.status');
-
-    Route::post('/wa-gateway/disconnect', function (WaService $wa) {
-        return response()->json($wa->disconnect());
-    })->name('wa-gateway.disconnect');
+    Route::get('/wa-gateway', [WaGatewayController::class, 'index'])->name('wa-gateway.index');
+    Route::get('/wa-gateway/status', [WaGatewayController::class, 'status'])->name('wa-gateway.status');
+    Route::post('/wa-gateway/pairing', [WaGatewayController::class, 'pairing'])->name('wa-gateway.pairing');
+    Route::post('/wa-gateway/disconnect', [WaGatewayController::class, 'disconnect'])->name('wa-gateway.disconnect');
 });
