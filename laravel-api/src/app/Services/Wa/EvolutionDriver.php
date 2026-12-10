@@ -81,14 +81,25 @@ class EvolutionDriver implements WaGatewayInterface, WaGatewayManagementInterfac
     {
         $stateResponse = $this->request('GET', $this->instanceEndpoint('connectionState'), timeout: 8);
 
-        if (! $stateResponse?->successful()) {
+        if ($stateResponse === null) {
             return $this->failure('Evolution API tidak dapat dijangkau.');
         }
 
-        $state = $stateResponse->json('instance.state');
+        if ($stateResponse->successful()) {
+            $state = $stateResponse->json('instance.state');
 
-        if (is_string($state) && $state !== '') {
-            return $this->pairing();
+            if (is_string($state) && $state !== '') {
+                return $this->pairing();
+            }
+        } else {
+            $apiMessage = $stateResponse->json('response.message', []);
+            $apiMessage = is_array($apiMessage) ? implode(' ', $apiMessage) : (string) $apiMessage;
+            $instanceDoesNotExist = $stateResponse->status() === 404
+                && str_contains(strtolower($apiMessage), 'instance does not exist');
+
+            if (! $instanceDoesNotExist) {
+                return $this->failure('Evolution API gagal memeriksa instance.', $stateResponse->status());
+            }
         }
 
         $apiKey = (string) config('services.wa.evolution.api_key');
