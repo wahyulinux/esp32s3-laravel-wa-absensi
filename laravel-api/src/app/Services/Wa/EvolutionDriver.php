@@ -122,7 +122,7 @@ class EvolutionDriver implements WaGatewayInterface, WaGatewayManagementInterfac
                 'connected' => false,
                 'qr' => true,
                 'qr_base64' => $qr['base64'] ?? null,
-                'pairing_code' => $qr['code'] ?? null,
+                'pairing_code' => $qr['pairingCode'] ?? null,
                 'message' => 'Instance Evolution dibuat. Scan QR untuk menyambungkan WhatsApp.',
             ];
         }
@@ -141,7 +141,7 @@ class EvolutionDriver implements WaGatewayInterface, WaGatewayManagementInterfac
         $state = $response->json('instance.state');
         $qr = $response->json('qrcode');
         $qrBase64 = $response->json('base64') ?? (is_array($qr) ? ($qr['base64'] ?? null) : null);
-        $pairingCode = $response->json('code') ?? (is_array($qr) ? ($qr['code'] ?? null) : null);
+        $pairingCode = $response->json('pairingCode') ?? (is_array($qr) ? ($qr['pairingCode'] ?? null) : null);
 
         if ($state === 'open' || $response->json('instance.status') === 'open') {
             return ['success' => true, 'connected' => true, 'qr' => false, 'message' => 'WhatsApp sudah terhubung.'];
