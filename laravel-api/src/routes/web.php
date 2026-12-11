@@ -42,6 +42,9 @@ Route::prefix('absensi')->name('absensi.')->group(function () {
 
 // ── Operator & Admin ─────────────────────────────────────────────────────
 Route::middleware('auth')->group(function () {
+    Route::post('/cek-kartu/mode', [CardValidationController::class, 'setDeviceMode'])
+        ->name('kartu.mode');
+
     Route::get('/absensi/foto/{path}', [FotoAbsensiController::class, 'show'])
         ->where('path', '.*')
         ->name('absensi.foto.show');

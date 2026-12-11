@@ -72,7 +72,7 @@
                     <x-select name="kelas_id" class="@error('kelas_id') border-red-400 bg-red-50 @enderror">
                         <option value="">— Pilih Kelas —</option>
                         @foreach($kelasMasterList as $k)
-                        <option value="{{ $k->id }}" {{ (string) old('kelas_id') === (string) $k->id ? 'selected' : '' }}>{{ $k->nama }}</option>
+                        <option value="{{ $k->id }}" {{ (string) old('kelas_id', $rememberDefaults['kelas_id'] ?? '') === (string) $k->id ? 'selected' : '' }}>{{ $k->nama }}</option>
                         @endforeach
                     </x-select>
                     @error('kelas_id')
@@ -88,7 +88,7 @@
                     <x-select name="jurusan_id" class="@error('jurusan_id') border-red-400 bg-red-50 @enderror">
                         <option value="">— Pilih Jurusan —</option>
                         @foreach($jurusanList as $j)
-                        <option value="{{ $j->id }}" {{ (string) old('jurusan_id') === (string) $j->id ? 'selected' : '' }}>{{ $j->nama }} ({{ $j->kode }})</option>
+                        <option value="{{ $j->id }}" {{ (string) old('jurusan_id', $rememberDefaults['jurusan_id'] ?? '') === (string) $j->id ? 'selected' : '' }}>{{ $j->nama }} ({{ $j->kode }})</option>
                         @endforeach
                     </x-select>
                     @error('jurusan_id')
@@ -99,6 +99,38 @@
                     @endif
                 </div>
             </div>
+
+            <section class="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                <label class="flex cursor-pointer items-start gap-3">
+                    <input type="checkbox" name="remember_defaults" value="1"
+                           {{ old('remember_defaults', $rememberDefaults ? 1 : 0) ? 'checked' : '' }}
+                           class="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500">
+                    <span>
+                        <span class="block text-sm font-semibold text-slate-800">Ingat jurusan dan kelas</span>
+                        <span class="mt-0.5 block text-xs leading-5 text-slate-500">Pilihan ini otomatis dipakai pada form tambah siswa berikutnya, termasuk saat UID baru diterima dari alat.</span>
+                    </span>
+                </label>
+                <div class="mt-3 grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
+                    <div>
+                        <x-label for="remember_target">Reset saat jumlah siswa aktif mencapai</x-label>
+                        <x-input id="remember_target" name="remember_target" type="number" min="1" max="1000"
+                                 value="{{ old('remember_target', $rememberDefaults['target'] ?? 24) }}"
+                                 class="w-full sm:max-w-40 @error('remember_target') border-red-400 bg-red-50 @enderror" />
+                        @error('remember_target')
+                        <p class="mt-1.5 text-xs text-red-600">{{ $message }}</p>
+                        @enderror
+                    </div>
+                    @if($rememberDefaults)
+                    <p class="pb-2 text-xs text-slate-600">{{ $rememberStudentCount }} dari {{ $rememberDefaults['target'] }} siswa aktif</p>
+                    @else
+                    <p class="pb-2 text-xs text-slate-500">Batas dihitung untuk pasangan kelas dan jurusan terpilih.</p>
+                    @endif
+                </div>
+                @if(old('remember_defaults'))
+                    @error('kelas_id') <p class="mt-2 text-xs text-red-600">Pilih kelas untuk mengaktifkan pengingat.</p> @enderror
+                    @error('jurusan_id') <p class="mt-2 text-xs text-red-600">Pilih jurusan untuk mengaktifkan pengingat.</p> @enderror
+                @endif
+            </section>
 
             <div>
                 <x-label>

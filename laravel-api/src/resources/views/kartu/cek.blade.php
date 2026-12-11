@@ -13,7 +13,60 @@
 <x-card class="p-6 sm:p-8">
     <div class="mb-6">
         <h2 class="text-xl font-semibold tracking-tight text-slate-900">Cek Validitas Kartu</h2>
-        <p class="mt-1 text-sm leading-6 text-slate-500">Pindai kartu pada alat ESP32 untuk melihat hasilnya di sini, atau masukkan UID secara manual.</p>
+        <p class="mt-1 text-sm leading-6 text-slate-500">Aktifkan mode cek kartu untuk memeriksa kartu lewat ESP32, atau masukkan UID secara manual.</p>
+    </div>
+
+    @if(session('success'))
+    <div class="mb-5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800" role="status">{{ session('success') }}</div>
+    @endif
+
+    <div class="mb-5 rounded-lg border border-slate-200 bg-white p-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+                <p class="text-sm font-semibold text-slate-800">Mode perangkat {{ $selectedDeviceId }}</p>
+                @if(($deviceMode['mode'] ?? 'attendance') === 'validation' && !($deviceMode['acknowledged'] ?? false))
+                <p id="device-mode-message" class="mt-1 text-xs text-amber-700">Menunggu ESP32 menerima mode cek kartu. Tunggu konfirmasi sebelum memindai.</p>
+                @elseif(($deviceMode['mode'] ?? 'attendance') === 'validation')
+                <p id="device-mode-message" class="mt-1 text-xs text-amber-700">Cek kartu aktif. Mode kembali ke absensi otomatis dalam 5 menit.</p>
+                @elseif(!($deviceMode['acknowledged'] ?? true))
+                <p id="device-mode-message" class="mt-1 text-xs text-amber-700">Menunggu ESP32 kembali ke mode absensi. Tunggu konfirmasi sebelum memindai.</p>
+                @else
+                <p id="device-mode-message" class="mt-1 text-xs text-slate-500">Mode absensi aktif. Scan biasa tetap dicatat sebagai absensi.</p>
+                @endif
+            </div>
+            <span id="device-mode-badge" class="rounded-full px-2.5 py-1 text-xs font-semibold {{ ($deviceMode['mode'] ?? 'attendance') === 'validation' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700' }}">
+                {{ ($deviceMode['mode'] ?? 'attendance') === 'validation' ? 'Cek kartu' : 'Absensi' }}
+            </span>
+        </div>
+
+        @auth
+        <form method="POST" action="{{ route('kartu.mode') }}" class="mt-4 flex flex-wrap items-end gap-3">
+            @csrf
+            <div class="min-w-36">
+                <x-label for="scan_device_id">ID perangkat</x-label>
+                @if($devices->isNotEmpty())
+                <x-select id="scan_device_id" name="device_id" class="w-36" onchange="window.location.href='{{ route('kartu.check') }}?device_id='+encodeURIComponent(this.value)">
+                    @foreach($devices as $device)
+                    <option value="{{ $device->device_id }}" {{ $selectedDeviceId === $device->device_id ? 'selected' : '' }}>
+                        {{ $device->device_id }}{{ $device->nama ? ' · '.$device->nama : '' }}
+                    </option>
+                    @endforeach
+                    @if(!$devices->contains('device_id', $selectedDeviceId))
+                    <option value="{{ $selectedDeviceId }}" selected>{{ $selectedDeviceId }}</option>
+                    @endif
+                </x-select>
+                @else
+                <x-input id="scan_device_id" name="device_id" value="{{ $selectedDeviceId }}" maxlength="10" required class="w-28" />
+                @endif
+            </div>
+            <x-button.primary name="mode" value="validation" type="submit">Mulai cek kartu (5 menit)</x-button.primary>
+            <button name="mode" value="attendance" type="submit" class="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50">
+                Kembali ke mode absensi
+            </button>
+        </form>
+        @else
+        <p class="mt-3 text-xs text-slate-500">Petugas perlu masuk untuk mengubah mode perangkat. Pemeriksaan UID manual tetap tersedia.</p>
+        @endauth
     </div>
 
     <div id="device-scan-result" class="mb-5 flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-4" role="status" aria-live="polite">
@@ -24,6 +77,7 @@
         <div>
             <p id="device-scan-title" class="text-sm font-semibold text-slate-800">Menunggu scan dari alat</p>
             <p id="device-scan-message" class="mt-0.5 text-sm text-slate-600">Hasil scan terbaru akan ditampilkan otomatis.</p>
+            <p id="device-scan-uid" class="mt-1 hidden font-mono text-xs tracking-wider text-slate-500"></p>
             <p id="device-scan-time" class="mt-1 hidden text-xs text-slate-500"></p>
             <div id="device-student-details" class="mt-3 hidden border-t border-emerald-200 pt-3">
                 <dl class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
@@ -38,6 +92,7 @@
 
     <form method="POST" action="{{ route('kartu.validate') }}" class="space-y-5">
         @csrf
+        <input type="hidden" name="device_id" value="{{ $selectedDeviceId }}">
 
         <div>
             <x-label for="rfid_uid">UID Kartu RFID</x-label>
@@ -104,7 +159,7 @@
     @endisset
 
     <p class="mt-5 text-xs leading-5 text-slate-500">
-        Scan dari ESP32 tetap diproses oleh alur absensi yang aktif. Pemeriksaan UID manual di bawah tidak membuat catatan absensi.
+        Scan melalui mode cek kartu memakai endpoint validasi terpisah dan tidak membuat catatan absensi. Pemeriksaan UID manual juga tidak membuat catatan absensi.
     </p>
 </x-card>
 
@@ -123,6 +178,8 @@
     if (!panel) return;
 
     let cursor = @json($scanCursor ?? '');
+    const deviceId = @json($selectedDeviceId);
+    const modeUrl = @json(route('api.devices.scan-mode', ['deviceId' => $selectedDeviceId]));
     let polling = false;
 
     const states = {
@@ -161,6 +218,13 @@
         icon.className = `mt-0.5 h-5 w-5 shrink-0 ${state.icon}`;
         document.getElementById('device-scan-title').textContent = state.title;
         document.getElementById('device-scan-message').textContent = state.message;
+        const uid = document.getElementById('device-scan-uid');
+        if (data.uid) {
+            uid.textContent = `UID: ${data.uid}`;
+            uid.classList.remove('hidden');
+        } else {
+            uid.classList.add('hidden');
+        }
 
         const studentDetails = document.getElementById('device-student-details');
         if (data.status === 'active' && data.student) {
@@ -185,6 +249,7 @@
         try {
             const url = new URL(@json(route('kartu.latest-scan')), window.location.origin);
             if (cursor) url.searchParams.set('after', cursor);
+            url.searchParams.set('device_id', deviceId);
 
             const response = await fetch(url, {
                 headers: { 'Accept': 'application/json' },
@@ -205,8 +270,38 @@
         }
     }
 
+    async function pollDeviceMode() {
+        try {
+            const response = await fetch(modeUrl, { headers: { 'Accept': 'application/json' }, cache: 'no-store' });
+            if (!response.ok) return;
+
+            const state = await response.json();
+            const badge = document.getElementById('device-mode-badge');
+            const message = document.getElementById('device-mode-message');
+            if (!badge || !message) return;
+
+            badge.textContent = state.mode === 'validation' ? 'Cek kartu' : 'Absensi';
+            badge.className = `rounded-full px-2.5 py-1 text-xs font-semibold ${state.mode === 'validation' ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`;
+
+            if (!state.acknowledged) {
+                message.textContent = `Menunggu ESP32 beralih ke mode ${state.mode === 'validation' ? 'cek kartu' : 'absensi'}. Tunggu konfirmasi sebelum memindai.`;
+                message.className = 'mt-1 text-xs text-amber-700';
+            } else if (state.mode === 'validation') {
+                message.textContent = 'Cek kartu aktif. Mode kembali ke absensi otomatis dalam 5 menit.';
+                message.className = 'mt-1 text-xs text-amber-700';
+            } else {
+                message.textContent = 'Mode absensi aktif. Scan biasa tetap dicatat sebagai absensi.';
+                message.className = 'mt-1 text-xs text-slate-500';
+            }
+        } catch (error) {
+            // The next poll retries if the app or network is temporarily unavailable.
+        }
+    }
+
     pollDeviceScan();
+    pollDeviceMode();
     window.setInterval(pollDeviceScan, 3000);
+    window.setInterval(pollDeviceMode, 2000);
 })();
 </script>
 @endpush

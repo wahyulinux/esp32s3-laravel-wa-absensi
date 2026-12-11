@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Jobs\SendWaAbsensiJob;
 use App\Models\Absensi;
 use App\Models\Siswa;
+use App\Services\CardValidationService;
+use App\Services\DeviceScanModeService;
 use App\Services\RfidLogService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -15,7 +17,11 @@ use Illuminate\Support\Str;
 
 class AbsensiController extends Controller
 {
-    public function __construct(private RfidLogService $rfidLog) {}
+    public function __construct(
+        private RfidLogService $rfidLog,
+        private CardValidationService $cardValidation,
+        private DeviceScanModeService $scanMode,
+    ) {}
 
     /**
      * Menerima scan RFID + foto dari ESP32-CAM.
@@ -24,6 +30,18 @@ class AbsensiController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $scan = $request->validate([
+            'rfid_uid' => 'required|string|max:20',
+            'device_id' => 'nullable|string|max:10',
+        ]);
+
+        $deviceId = strtoupper((string) ($scan['device_id'] ?? ''));
+        if ($deviceId !== '' && $this->scanMode->current($deviceId)['mode'] === 'validation') {
+            return response()->json(
+                $this->cardValidation->check($scan['rfid_uid'], $deviceId)
+            );
+        }
+
         $validated = $request->validate([
             'rfid_uid'   => 'required|string|max:20',
             'image_data' => 'required|string',

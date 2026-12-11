@@ -42,12 +42,36 @@ class WebSiswaController extends Controller
         return view('siswa.index', compact('siswa', 'kelasList', 'jurusanList'));
     }
 
-    public function create(): View
+    public function create(Request $request): View
     {
         $jurusanList = Jurusan::where('aktif', true)->orderBy('nama')->get();
         $kelasMasterList = Kelas::where('aktif', true)->orderBy('nama')->get();
+        $rememberDefaults = $request->session()->get('siswa.remember_defaults');
+        $rememberReset = false;
 
-        return view('siswa.create', compact('jurusanList', 'kelasMasterList'));
+        $rememberClassExists = $rememberDefaults
+            && Kelas::where('aktif', true)->whereKey($rememberDefaults['kelas_id'])->exists();
+        $rememberMajorExists = $rememberDefaults
+            && Jurusan::where('aktif', true)->whereKey($rememberDefaults['jurusan_id'])->exists();
+
+        if ($rememberDefaults && (! $rememberClassExists || ! $rememberMajorExists
+            || $this->rememberedStudentCount($rememberDefaults) >= $rememberDefaults['target'])) {
+            $request->session()->forget('siswa.remember_defaults');
+            $rememberDefaults = null;
+            $rememberReset = true;
+        }
+
+        $rememberStudentCount = $rememberDefaults
+            ? $this->rememberedStudentCount($rememberDefaults)
+            : 0;
+
+        return view('siswa.create', compact(
+            'jurusanList',
+            'kelasMasterList',
+            'rememberDefaults',
+            'rememberReset',
+            'rememberStudentCount',
+        ));
     }
 
     public function store(Request $request): RedirectResponse
@@ -60,7 +84,16 @@ class WebSiswaController extends Controller
             'jurusan_id' => 'nullable|exists:jurusan,id',
             'no_hp_ortu' => 'nullable|string|max:20',
             'foto'       => 'nullable|image|max:2048',
+            'remember_defaults' => 'sometimes|boolean',
+            'remember_target' => 'nullable|required_if:remember_defaults,1|integer|min:1|max:1000',
         ]);
+
+        if ($request->boolean('remember_defaults')) {
+            $request->validate([
+                'kelas_id' => 'required|exists:kelas,id',
+                'jurusan_id' => 'required|exists:jurusan,id',
+            ]);
+        }
 
         $validated['rfid_uid'] = strtoupper($validated['rfid_uid']);
         $validated['kelas']    = $validated['kelas_id'] ? Kelas::find($validated['kelas_id'])->nama : null;
@@ -69,10 +102,53 @@ class WebSiswaController extends Controller
             $validated['foto'] = $request->file('foto')->store('siswa', 'public');
         }
 
+        $rememberTarget = isset($validated['remember_target']) ? (int) $validated['remember_target'] : null;
+        unset($validated['remember_defaults'], $validated['remember_target']);
+
         Siswa::create($validated);
 
-        return redirect()->route('siswa.index')
-            ->with('success', "Siswa {$validated['nama']} berhasil didaftarkan.");
+        $rememberReset = false;
+        if ($request->boolean('remember_defaults')) {
+            $rememberDefaults = [
+                'kelas_id' => (int) $validated['kelas_id'],
+                'jurusan_id' => (int) $validated['jurusan_id'],
+                'target' => $rememberTarget,
+            ];
+            $request->session()->put('siswa.remember_defaults', $rememberDefaults);
+
+            if ($this->rememberedStudentCount($rememberDefaults) >= $rememberDefaults['target']) {
+                $request->session()->forget('siswa.remember_defaults');
+                $rememberReset = true;
+            }
+        } else {
+            $request->session()->forget('siswa.remember_defaults');
+        }
+
+        $message = "Siswa {$validated['nama']} berhasil didaftarkan.";
+        if ($rememberReset) {
+            $message .= ' Batas jumlah siswa tercapai; pengingat kelas dan jurusan sudah direset.';
+        }
+
+        return redirect()->route('siswa.index')->with('success', $message);
+    }
+
+    private function rememberedStudentCount(array $rememberDefaults): int
+    {
+        $kelas = Kelas::find($rememberDefaults['kelas_id']);
+
+        return Siswa::query()
+            ->where('aktif', true)
+            ->where('jurusan_id', $rememberDefaults['jurusan_id'])
+            ->where(function ($query) use ($rememberDefaults, $kelas) {
+                $query->where('kelas_id', $rememberDefaults['kelas_id']);
+
+                if ($kelas) {
+                    $query->orWhere(fn ($legacy) => $legacy
+                        ->whereNull('kelas_id')
+                        ->where('kelas', $kelas->nama));
+                }
+            })
+            ->count();
     }
 
     public function edit(Siswa $siswa): View

@@ -10,6 +10,8 @@
 const char* ssid       = "GITA Private";
 const char* password   = "fauzan30";
 const char* server_url = "http://192.168.88.156/api/v1/absensi";
+const char* card_validation_url = "http://192.168.88.156/api/v1/kartu/validasi";
+const char* api_base_url = "http://192.168.88.156";
 
 // --- IDENTITAS PERANGKAT (ubah sesuai ruangan: R1, R2, R3, ...) ---
 const char* device_id       = "R3";
@@ -18,6 +20,12 @@ const char* firmware_version = "1.0.0";
 
 const unsigned long HEARTBEAT_INTERVAL = 60000UL; // kirim setiap 60 detik
 unsigned long lastHeartbeatMs = 0;
+const unsigned long SCAN_MODE_INTERVAL = 4000UL;
+const unsigned long SCAN_MODE_FAILSAFE = 300000UL;
+unsigned long lastScanModeCheckMs = 0;
+unsigned long lastScanModeResponseMs = 0;
+bool cardValidationMode = false;
+bool scanModePaused = false;
 
 // --- PIN BUZZER ---
 #define BUZZER_PIN    14   // Ganti sesuai pin yang digunakan
@@ -179,6 +187,119 @@ void sendHeartbeat() {
   Serial.printf("[HB] device=%s ip=%s → HTTP %d\n", device_id, ip.c_str(), code);
 }
 
+// Mode validation hanya memeriksa UID dan memakai endpoint terpisah dari absensi.
+void refreshScanMode() {
+  if (WiFi.status() != WL_CONNECTED) {
+    if (cardValidationMode && lastScanModeResponseMs > 0 && millis() - lastScanModeResponseMs >= SCAN_MODE_FAILSAFE) {
+      cardValidationMode = false;
+      scanModePaused = true;
+      Serial.println("[MODE] Server tidak merespons; scan dihentikan sementara demi keamanan.");
+    }
+    return;
+  }
+
+  WiFiClient client;
+  HTTPClient http;
+  String modeUrl = String(api_base_url) + "/api/v1/devices/" + String(device_id) + "/scan-mode";
+  http.begin(client, modeUrl);
+  http.addHeader("Accept", "application/json");
+  http.setTimeout(2000);
+
+  int code = http.GET();
+  bool receivedMode = false;
+  String reportedMode = "attendance";
+  if (code == HTTP_CODE_OK) {
+    JsonDocument doc;
+    DeserializationError err = deserializeJson(doc, http.getString());
+    if (!err) {
+      bool validationMode = String((const char*)(doc["mode"] | "attendance")) == "validation";
+      bool needsAcknowledgement = !(doc["acknowledged"] | true);
+      reportedMode = validationMode ? "validation" : "attendance";
+      if (validationMode != cardValidationMode) {
+        cardValidationMode = validationMode;
+        Serial.printf("[MODE] Perangkat beralih ke %s.\n", cardValidationMode ? "cek kartu" : "absensi");
+      }
+      lastScanModeResponseMs = millis();
+      scanModePaused = false;
+      receivedMode = needsAcknowledgement;
+    }
+  } else if (cardValidationMode && lastScanModeResponseMs > 0 && millis() - lastScanModeResponseMs >= SCAN_MODE_FAILSAFE) {
+    cardValidationMode = false;
+    scanModePaused = true;
+    Serial.println("[MODE] Server tidak merespons; scan dihentikan sementara demi keamanan.");
+  }
+
+  http.end();
+
+  if (receivedMode) {
+    WiFiClient ackClient;
+    HTTPClient ackHttp;
+    String ackUrl = String(api_base_url) + "/api/v1/devices/" + String(device_id) + "/scan-mode/ack";
+    ackHttp.begin(ackClient, ackUrl);
+    ackHttp.addHeader("Content-Type", "application/json");
+    ackHttp.addHeader("Accept", "application/json");
+    ackHttp.setTimeout(2000);
+    String ackBody = "{\"mode\":\"" + reportedMode + "\"}";
+    ackHttp.POST(ackBody);
+    ackHttp.end();
+  }
+}
+
+void sendCardValidation(const String& rfidUid) {
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.println("[ERROR] WiFi terputus! Tidak dapat memeriksa kartu.");
+    buzzerError();
+    return;
+  }
+
+  String jsonBody = "{\"rfid_uid\":\"" + rfidUid
+                  + "\",\"device_id\":\"" + String(device_id) + "\"}";
+  WiFiClient client;
+  HTTPClient http;
+  http.begin(client, card_validation_url);
+  http.addHeader("Content-Type", "application/json");
+  http.addHeader("Accept", "application/json");
+  http.setTimeout(5000);
+
+  int httpCode = http.POST(jsonBody);
+  String responseBody = httpCode > 0 ? http.getString() : "";
+  http.end();
+
+  printLine();
+  Serial.println("       HASIL CEK KARTU");
+  printLine();
+  if (httpCode != HTTP_CODE_OK) {
+    Serial.printf("  HTTP    : %d\n", httpCode);
+    Serial.println("  STATUS  : GAGAL MEMERIKSA KARTU");
+    printLine();
+    buzzerError();
+    return;
+  }
+
+  JsonDocument doc;
+  DeserializationError err = deserializeJson(doc, responseBody);
+  if (err) {
+    Serial.println("  STATUS  : RESPON SERVER TIDAK VALID");
+    printLine();
+    buzzerError();
+    return;
+  }
+
+  String status = doc["status"] | "unknown";
+  Serial.printf("  STATUS  : %s\n", status.c_str());
+  Serial.printf("  PESAN   : %s\n", (const char*)(doc["message"] | "-"));
+  JsonObject student = doc["student"];
+  if (!student.isNull()) {
+    Serial.printf("  NAMA    : %s\n", (const char*)(student["nama"] | "-"));
+    Serial.printf("  KELAS   : %s\n", (const char*)(student["kelas"] | "-"));
+  }
+  printLine();
+
+  if (status == "active") buzzerMasuk();
+  else if (status == "inactive") buzzerDitolak();
+  else buzzerError();
+}
+
 void setup() {
   Serial.begin(115200);
   delay(2000);
@@ -241,6 +362,8 @@ void setup() {
   // Heartbeat pertama segera setelah WiFi tersambung
   sendHeartbeat();
   lastHeartbeatMs = millis();
+  refreshScanMode();
+  lastScanModeCheckMs = millis();
 
   printLine();
   Serial.println("  Silakan tap kartu RFID...");
@@ -251,6 +374,10 @@ void loop() {
   if (millis() - lastHeartbeatMs >= HEARTBEAT_INTERVAL) {
     lastHeartbeatMs = millis();
     sendHeartbeat();
+  }
+  if (millis() - lastScanModeCheckMs >= SCAN_MODE_INTERVAL) {
+    lastScanModeCheckMs = millis();
+    refreshScanMode();
   }
 
   if (!rfid.PICC_IsNewCardPresent()) return;
@@ -268,6 +395,12 @@ void loop() {
   Serial.printf("  KARTU TERDETEKSI\n");
   Serial.printf("  UID: %s\n", rfid_uid.c_str());
 
+  if (scanModePaused) {
+    Serial.println("[MODE] Scan diabaikan karena status mode server belum diketahui.");
+    buzzerError();
+  } else if (cardValidationMode) {
+    sendCardValidation(rfid_uid);
+  } else {
   // 2. Ambil Foto
   Serial.println("[..] Mengambil foto...");
   camera_fb_t* fb = esp_camera_fb_get();
@@ -318,6 +451,8 @@ void loop() {
   }
 
   http.end();
+  }
+
   rfid.PICC_HaltA();
 
   Serial.println("  Menunggu tap kartu berikutnya...\n");

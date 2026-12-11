@@ -3,27 +3,41 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
+use App\Models\Device;
 use App\Models\Siswa;
-use App\Services\RfidLogService;
+use App\Services\CardValidationScanService;
+use App\Services\DeviceScanModeService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class CardValidationController extends Controller
 {
-    public function __construct(private RfidLogService $rfidLog) {}
+    public function __construct(
+        private CardValidationScanService $scans,
+        private DeviceScanModeService $scanMode,
+    ) {}
 
-    public function show(): View
+    public function show(Request $request): View
     {
-        $scanCursor = $this->rfidLog->latest()['id'] ?? '';
+        $request->validate(['device_id' => 'nullable|alpha_dash|max:10']);
+        $devices = Device::query()->orderBy('device_id')->get(['device_id', 'nama', 'last_seen']);
+        $selectedDeviceId = strtoupper((string) $request->query(
+            'device_id',
+            $devices->first()?->device_id ?? 'R3'
+        ));
+        $latestScan = $this->scans->latest($selectedDeviceId);
+        $scanCursor = $latestScan['id'] ?? '';
+        $deviceMode = $this->scanMode->current($selectedDeviceId);
 
-        return view('kartu.cek', compact('scanCursor'));
+        return view('kartu.cek', compact('devices', 'selectedDeviceId', 'scanCursor', 'deviceMode'));
     }
 
     public function validateCard(Request $request): View
     {
         $validated = $request->validate([
             'rfid_uid' => 'required|string|max:20',
+            'device_id' => 'nullable|alpha_dash|max:10',
         ]);
 
         $uid = strtoupper(trim($validated['rfid_uid']));
@@ -39,50 +53,61 @@ class CardValidationController extends Controller
         };
         $student = $status === 'active' ? $this->studentDetails($siswa) : null;
 
-        $scanCursor = $this->rfidLog->latest()['id'] ?? '';
+        $selectedDeviceId = strtoupper((string) $request->input('device_id', 'R3'));
+        $scanCursor = $this->scans->latest($selectedDeviceId)['id'] ?? '';
 
-        return view('kartu.cek', compact('uid', 'status', 'student', 'scanCursor'));
+        $devices = Device::query()->orderBy('device_id')->get(['device_id', 'nama', 'last_seen']);
+        $deviceMode = $this->scanMode->current($selectedDeviceId);
+
+        return view('kartu.cek', compact(
+            'uid',
+            'status',
+            'student',
+            'devices',
+            'selectedDeviceId',
+            'scanCursor',
+            'deviceMode',
+        ));
     }
 
     public function latestScan(Request $request): JsonResponse
     {
-        $latest = $this->rfidLog->latest();
+        $validated = $request->validate(['device_id' => 'required|string|max:10']);
+        $latest = $this->scans->latest(strtoupper($validated['device_id']));
         $after = (string) $request->query('after', '');
 
         if (! $latest || empty($latest['id']) || $latest['id'] === $after) {
             return response()->json(['changed' => false]);
         }
 
-        $result = $this->scanResult($latest);
-
         return response()->json([
-            'changed'    => true,
-            'cursor'     => $latest['id'],
-            'status'     => $result['status'],
-            'student'    => $result['student'],
+            'changed' => true,
+            'cursor' => $latest['id'],
+            'uid' => $latest['rfid_uid'],
+            'device_id' => $latest['device_id'],
+            'status' => $latest['status'],
+            'student' => $latest['student'],
             'scanned_at' => $latest['time'],
         ]);
     }
 
-    private function scanResult(array $scan): array
+    public function setDeviceMode(Request $request): \Illuminate\Http\RedirectResponse
     {
-        if (empty($scan['siswa_id'])) {
-            return ['status' => 'not_registered', 'student' => null];
+        $validated = $request->validate([
+            'device_id' => 'required|alpha_dash|max:10',
+            'mode' => 'required|in:validation,attendance',
+        ]);
+        $deviceId = strtoupper(trim($validated['device_id']));
+
+        if ($validated['mode'] === 'validation') {
+            $this->scanMode->startValidation($deviceId);
+            $message = "Mode cek kartu aktif untuk perangkat {$deviceId} selama 5 menit.";
+        } else {
+            $this->scanMode->stopValidation($deviceId);
+            $message = "Mode absensi dipulihkan untuk perangkat {$deviceId}.";
         }
 
-        $siswa = Siswa::query()
-            ->with('jurusan:id,nama')
-            ->find($scan['siswa_id'], ['id', 'aktif', 'nama', 'nis', 'kelas', 'jurusan_id']);
-
-        if (! $siswa) {
-            return ['status' => 'not_registered', 'student' => null];
-        }
-
-        if (! $siswa->aktif) {
-            return ['status' => 'inactive', 'student' => null];
-        }
-
-        return ['status' => 'active', 'student' => $this->studentDetails($siswa)];
+        return redirect()->route('kartu.check', ['device_id' => $deviceId])->with('success', $message);
     }
 
     private function studentDetails(Siswa $siswa): array
